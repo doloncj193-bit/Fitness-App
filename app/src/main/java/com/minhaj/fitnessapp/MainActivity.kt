@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -725,6 +727,7 @@ private fun UpdatePrompt() {
     val context = LocalContext.current
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
     var downloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableIntStateOf(0) }
     var dismissed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -744,14 +747,28 @@ private fun UpdatePrompt() {
                 )
             },
             text = {
-                Text(
-                    text = if (downloading) {
-                        "Downloading version ${info.versionName}..."
-                    } else {
-                        "Version ${info.versionName} is ready. Update now?"
-                    },
-                    color = TextSecondary
-                )
+                Column {
+                    Text(
+                        text = if (downloading) {
+                            "Downloading version ${info.versionName}... $downloadProgress%"
+                        } else {
+                            "Version ${info.versionName} is ready. Update now?"
+                        },
+                        color = TextSecondary
+                    )
+                    if (downloading) {
+                        Spacer(Modifier.height(16.dp))
+                        LinearProgressIndicator(
+                            progress = { downloadProgress / 100f },
+                            color = Primary,
+                            trackColor = ProgressTrack,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
@@ -768,7 +785,12 @@ private fun UpdatePrompt() {
                             )
                         } else {
                             downloading = true
-                            downloadAndInstall(context, info.downloadUrl) {
+                            downloadProgress = 0
+                            downloadAndInstall(
+                                context,
+                                info.downloadUrl,
+                                onProgress = { downloadProgress = it }
+                            ) {
                                 downloading = false
                             }
                         }
@@ -845,7 +867,12 @@ private fun isNewerVersion(latest: String, current: String): Boolean {
     return false
 }
 
-private fun downloadAndInstall(context: Context, url: String, onDone: () -> Unit) {
+private fun downloadAndInstall(
+    context: Context,
+    url: String,
+    onProgress: (Int) -> Unit,
+    onDone: () -> Unit
+) {
     Thread {
         try {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -855,8 +882,28 @@ private fun downloadAndInstall(context: Context, url: String, onDone: () -> Unit
             connection.setRequestProperty("User-Agent", "FitnessApp")
             connection.connectTimeout = 15000
             connection.readTimeout = 60000
+            val totalBytes = connection.contentLengthLong
+            var downloadedBytes = 0L
+            var lastReported = -1
             connection.inputStream.use { input ->
-                apk.outputStream().use { output -> input.copyTo(output) }
+                apk.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                        downloadedBytes += read
+                        if (totalBytes > 0) {
+                            val percent = (downloadedBytes * 100 / totalBytes).toInt()
+                            if (percent != lastReported) {
+                                lastReported = percent
+                                Handler(Looper.getMainLooper()).post {
+                                    onProgress(percent)
+                                }
+                            }
+                        }
+                    }
+                }
             }
             val uri = FileProvider.getUriForFile(
                 context,
