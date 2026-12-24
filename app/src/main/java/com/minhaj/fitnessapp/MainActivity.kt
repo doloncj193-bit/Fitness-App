@@ -124,10 +124,13 @@ class MainActivity : ComponentActivity() {
                     var onboardingDone by remember {
                         mutableStateOf(isOnboardingCompleted(this@MainActivity))
                     }
-                    if (onboardingDone) {
-                        HomeScreen(initialGoalName = savedHomeGoalName(this@MainActivity))
-                    } else {
-                        OnboardingFlow(onFinished = { onboardingDone = true })
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (onboardingDone) {
+                            HomeScreen(initialGoalName = savedHomeGoalName(this@MainActivity))
+                        } else {
+                            OnboardingFlow(onFinished = { onboardingDone = true })
+                        }
+                        UpdatePrompt()
                     }
                 }
             }
@@ -217,8 +220,6 @@ fun HomeScreen(initialGoalName: String? = null) {
                 onDismiss = { showGoalDetails = false }
             )
         }
-
-        UpdatePrompt()
 
         BottomNav(
             hazeState = hazeState,
@@ -869,44 +870,40 @@ private fun UpdatePrompt() {
 
 private fun checkForUpdate(context: Context, onResult: (UpdateInfo?) -> Unit) {
     Thread {
-        val info = try {
-            val connection = URL(
-                "https://api.github.com/repos/doloncj193-bit/Fitness-App/releases/latest"
-            ).openConnection() as HttpURLConnection
-            connection.setRequestProperty("Accept", "application/vnd.github+json")
-            connection.setRequestProperty("User-Agent", "FitnessApp")
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
-            if (connection.responseCode != 200) {
-                null
-            } else {
-                val json = JSONObject(
-                    connection.inputStream.bufferedReader().use { it.readText() }
-                )
-                val latest = json.optString("tag_name").removePrefix("v")
-                var apkUrl = ""
-                val assets = json.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.getJSONObject(i)
-                        if (asset.optString("name").endsWith(".apk")) {
-                            apkUrl = asset.optString("browser_download_url")
-                            break
-                        }
-                    }
-                }
+        var info: UpdateInfo? = null
+        // Two attempts; uses the releases/latest redirect instead of the
+        // GitHub API, which rate-limits unauthenticated requests per IP
+        // and silently hid updates.
+        for (attempt in 1..2) {
+            info = try {
+                val connection = URL(
+                    "https://github.com/doloncj193-bit/Fitness-App/releases/latest"
+                ).openConnection() as HttpURLConnection
+                connection.instanceFollowRedirects = false
+                connection.setRequestProperty("User-Agent", "FitnessApp")
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                val location = connection.getHeaderField("Location") ?: ""
+                connection.disconnect()
+                // Location looks like .../releases/tag/v2.6
+                val latest = location.substringAfterLast("/tag/v", "")
+                    .substringBefore("?").trim()
                 val current = context.packageManager
                     .getPackageInfo(context.packageName, 0).versionName ?: "0"
-                if (latest.isNotEmpty() && apkUrl.isNotEmpty() &&
-                    isNewerVersion(latest, current)
-                ) {
-                    UpdateInfo(latest, apkUrl)
+                if (latest.isNotEmpty() && isNewerVersion(latest, current)) {
+                    UpdateInfo(
+                        latest,
+                        "https://github.com/doloncj193-bit/Fitness-App" +
+                            "/releases/download/v$latest/FitnessApp-debug.apk"
+                    )
                 } else {
                     null
                 }
+            } catch (e: Exception) {
+                null
             }
-        } catch (e: Exception) {
-            null
+            if (info != null) break
+            if (attempt == 1) Thread.sleep(3000)
         }
         Handler(Looper.getMainLooper()).post { onResult(info) }
     }.start()
