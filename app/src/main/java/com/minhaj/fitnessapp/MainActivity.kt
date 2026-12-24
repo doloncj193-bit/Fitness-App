@@ -1,6 +1,13 @@
 package com.minhaj.fitnessapp
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
@@ -33,12 +40,15 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,13 +64,19 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import org.json.JSONObject
 
 // Design tokens from the Figma Home frame (412dp wide).
 private val Bg = Color(0xFF050C10)
@@ -156,6 +172,8 @@ fun HomeScreen() {
                 initiallyDone = false
             )
         }
+
+        UpdatePrompt()
 
         BottomNav(
             selectedTab = selectedTab,
@@ -637,4 +655,171 @@ private fun BottomNav(
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// In-app update: checks GitHub Releases on launch. When a newer version is
+// published, the user taps Update, the APK downloads, and Android shows the
+// install confirmation. Publishing a release tagged v<versionName> with the
+// APK attached is all that is needed to ship an update.
+// ---------------------------------------------------------------------------
+
+private data class UpdateInfo(val versionName: String, val downloadUrl: String)
+
+@Composable
+private fun UpdatePrompt() {
+    val context = LocalContext.current
+    var update by remember { mutableStateOf<UpdateInfo?>(null) }
+    var downloading by remember { mutableStateOf(false) }
+    var dismissed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        checkForUpdate(context) { info -> update = info }
+    }
+
+    val info = update
+    if (info != null && !dismissed) {
+        AlertDialog(
+            onDismissRequest = { if (!downloading) dismissed = true },
+            containerColor = Surface02,
+            title = {
+                Text(
+                    text = "Update available",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Text(
+                    text = if (downloading) {
+                        "Downloading version ${info.versionName}..."
+                    } else {
+                        "Version ${info.versionName} is ready. Update now?"
+                    },
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !downloading,
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                            !context.packageManager.canRequestPackageInstalls()
+                        ) {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        } else {
+                            downloading = true
+                            downloadAndInstall(context, info.downloadUrl) {
+                                downloading = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(text = "Update", color = Primary, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !downloading,
+                    onClick = { dismissed = true }
+                ) {
+                    Text(text = "Later", color = TextSecondary)
+                }
+            }
+        )
+    }
+}
+
+private fun checkForUpdate(context: Context, onResult: (UpdateInfo?) -> Unit) {
+    Thread {
+        val info = try {
+            val connection = URL(
+                "https://api.github.com/repos/doloncj193-bit/Fitness-App/releases/latest"
+            ).openConnection() as HttpURLConnection
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
+            connection.setRequestProperty("User-Agent", "FitnessApp")
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+            if (connection.responseCode != 200) {
+                null
+            } else {
+                val json = JSONObject(
+                    connection.inputStream.bufferedReader().use { it.readText() }
+                )
+                val latest = json.optString("tag_name").removePrefix("v")
+                var apkUrl = ""
+                val assets = json.optJSONArray("assets")
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.getJSONObject(i)
+                        if (asset.optString("name").endsWith(".apk")) {
+                            apkUrl = asset.optString("browser_download_url")
+                            break
+                        }
+                    }
+                }
+                val current = context.packageManager
+                    .getPackageInfo(context.packageName, 0).versionName ?: "0"
+                if (latest.isNotEmpty() && apkUrl.isNotEmpty() &&
+                    isNewerVersion(latest, current)
+                ) {
+                    UpdateInfo(latest, apkUrl)
+                } else {
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            null
+        }
+        Handler(Looper.getMainLooper()).post { onResult(info) }
+    }.start()
+}
+
+private fun isNewerVersion(latest: String, current: String): Boolean {
+    val latestParts = latest.split(".").map { it.toIntOrNull() ?: 0 }
+    val currentParts = current.split(".").map { it.toIntOrNull() ?: 0 }
+    for (i in 0 until maxOf(latestParts.size, currentParts.size)) {
+        val l = latestParts.getOrElse(i) { 0 }
+        val c = currentParts.getOrElse(i) { 0 }
+        if (l != c) return l > c
+    }
+    return false
+}
+
+private fun downloadAndInstall(context: Context, url: String, onDone: () -> Unit) {
+    Thread {
+        try {
+            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val apk = File(dir, "FitnessApp-update.apk")
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", "FitnessApp")
+            connection.connectTimeout = 15000
+            connection.readTimeout = 60000
+            connection.inputStream.use { input ->
+                apk.outputStream().use { output -> input.copyTo(output) }
+            }
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apk
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            Handler(Looper.getMainLooper()).post {
+                context.startActivity(intent)
+                onDone()
+            }
+        } catch (e: Exception) {
+            Handler(Looper.getMainLooper()).post { onDone() }
+        }
+    }.start()
 }
