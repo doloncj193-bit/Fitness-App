@@ -39,7 +39,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.FitnessCenter
-import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -132,18 +131,16 @@ fun HomeScreen() {
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Sticky: greeting, notification and date selector stay fixed.
+            // Sticky: only the greeting section and notification stay fixed.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Bg)
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp)
-                    .padding(top = 16.dp, bottom = 12.dp)
+                    .padding(top = 16.dp)
             ) {
-                Header()
-                Spacer(Modifier.height(18.dp))
-                WeekSelector()
+                Header(onAvatarClick = { selectedTab = 3 })
             }
             Column(
                 modifier = Modifier
@@ -153,6 +150,9 @@ fun HomeScreen() {
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 112.dp)
             ) {
+            Spacer(Modifier.height(18.dp))
+            WeekSelector()
+            Spacer(Modifier.height(12.dp))
             WorkoutCard()
             Spacer(Modifier.height(12.dp))
             NutritionCard()
@@ -205,12 +205,12 @@ fun HomeScreen() {
 }
 
 @Composable
-private fun Header() {
+private fun Header(onAvatarClick: () -> Unit) {
     val greeting = when (LocalTime.now().hour) {
-        in 5..11 -> "Good Morning"
-        in 12..16 -> "Good Afternoon"
-        in 17..20 -> "Good Evening"
-        else -> "Good Night"
+        in 5..11 -> "Good Morning!"     // 5:00 AM - 11:59 AM
+        in 12..16 -> "Good Afternoon!"  // 12:00 PM - 5:00 PM
+        in 17..19 -> "Good Evening!"    // 5:00 PM - 8:00 PM
+        else -> "Good Night!"           // 8:00 PM - 5:00 AM
     }
     val todayText = LocalDate.now()
         .format(DateTimeFormatter.ofPattern("EEE, d MMMM", Locale.ENGLISH))
@@ -227,6 +227,7 @@ private fun Header() {
                 .size(40.dp)
                 .clip(CircleShape)
                 .border(1.dp, PrimaryPressed, CircleShape)
+                .clickable { onAvatarClick() }
         )
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -675,7 +676,6 @@ private fun BottomNav(
         NavItem("Home", Icons.Outlined.Home),
         NavItem("Workout", Icons.Outlined.FitnessCenter),
         NavItem("Meal", Icons.Outlined.Restaurant),
-        NavItem("Goal", Icons.Outlined.Flag),
         NavItem("Profile", Icons.Outlined.Person)
     )
 
