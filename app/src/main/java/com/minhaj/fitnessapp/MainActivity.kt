@@ -157,14 +157,13 @@ fun HomeScreen() {
             var meals by remember {
                 mutableStateOf(
                     listOf(
-                        Meal("Lunch", "1:00 PM", "Rice - Fish - Vegetable", "480 kcal", true),
+                        Meal("Lunch", "1:00 PM", "Rice - Fish - Vegetable", "480 kcal", false),
                         Meal("Pre Workout Snacks", "4:30 PM", "Chicken bowl", "480 kcal", false),
                         Meal("Dinner", "8:30 PM", "Chicken - Salad - Yogurt", "480 kcal", false)
                     )
                 )
             }
-            meals.forEachIndexed { index, meal ->
-                if (index > 0) Spacer(Modifier.height(16.dp))
+            meals.forEach { meal ->
                 MealCard(
                     meal = meal,
                     onDismiss = { meals = meals - meal }
@@ -543,8 +542,14 @@ private fun MealCard(
     val scope = rememberCoroutineScope()
     val offsetX = remember { Animatable(0f) }
     val cardAlpha = remember { Animatable(1f) }
+    val containerHeight = remember { Animatable(112f) }
     var dismissing by remember { mutableStateOf(false) }
 
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(containerHeight.value.dp)
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -614,6 +619,10 @@ private fun MealCard(
                                 1200f,
                                 tween(durationMillis = 450, easing = FastOutLinearInEasing)
                             )
+                            containerHeight.animateTo(
+                                0f,
+                                tween(durationMillis = 300, easing = FastOutLinearInEasing)
+                            )
                             onDismiss()
                         }
                     }
@@ -627,6 +636,7 @@ private fun MealCard(
                 modifier = Modifier.size(24.dp)
             )
         }
+    }
     }
 }
 
