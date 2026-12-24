@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.FitnessApp" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#04090D</item>
-        <item name="android:statusBarColor">#04090D</item>
-        <item name="android:navigationBarColor">#04090D</item>
+        <item name="android:windowBackground">#050C10</item>
+        <item name="android:statusBarColor">#222227</item>
+        <item name="android:navigationBarColor">#050C10</item>
     </style>
 </resources>

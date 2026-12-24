@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,16 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -63,13 +62,17 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val Bg = Color(0xFF04090D)
-private val Card = Color(0xFF101A21)
-private val Cyan = Color(0xFF00E5EE)
-private val CyanDeep = Color(0xFF00CFFF)
-private val Secondary = Color(0xFF9FB0BA)
-private val Track = Color(0xFF2E424E)
-private val DarkText = Color(0xFF03262B)
+// Design tokens from the Figma Home frame (412dp wide).
+private val Bg = Color(0xFF050C10)
+private val Surface01 = Color(0xFF101A20)
+private val Surface02 = Color(0xFF16242B)
+private val Surface03 = Color(0xFF1D3038)
+private val Primary = Color(0xFF00F5EE)
+private val PrimaryPressed = Color(0xFF00BDB8)
+private val PrimarySoft = Color(0xFF003D40)
+private val TextSecondary = Color(0xFFB4BEC7)
+private val ProgressTrack = Color(0xFF35464F)
+private val TextInverse = Color(0xFF041012)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,9 +80,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Cyan,
+                    primary = Primary,
                     background = Bg,
-                    surface = Card,
+                    surface = Surface01,
                     onBackground = Color.White,
                     onSurface = Color.White
                 )
@@ -102,17 +105,17 @@ fun HomeScreen() {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(top = 16.dp, bottom = 124.dp)
+                .padding(horizontal = 16.dp)
+                .padding(top = 16.dp, bottom = 112.dp)
         ) {
             Header()
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
             WeekSelector()
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             WorkoutCard()
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(12.dp))
             NutritionCard()
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -120,8 +123,10 @@ fun HomeScreen() {
                 Text(
                     text = "Next meal",
                     color = Color.White,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.16).sp,
                     modifier = Modifier.weight(1f)
                 )
                 OutlineActionButton(text = "View plan  ›")
@@ -130,24 +135,24 @@ fun HomeScreen() {
             MealCard(
                 mealType = "Lunch",
                 time = "1:00 PM",
-                name = "Rice – Fish – Vegetable",
+                name = "Rice - Fish - Vegetable",
                 kcal = "480 kcal",
                 initiallyDone = true
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             MealCard(
-                mealType = "Snacks",
+                mealType = "Pre Workout Snacks",
                 time = "4:30 PM",
-                name = "Chicken Salad Bowl",
-                kcal = "320 kcal",
+                name = "Chicken bowl",
+                kcal = "480 kcal",
                 initiallyDone = false
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             MealCard(
                 mealType = "Dinner",
                 time = "8:30 PM",
-                name = "Grilled Chicken – Rice",
-                kcal = "560 kcal",
+                name = "Chicken - Salad - Yogurt",
+                kcal = "480 kcal",
                 initiallyDone = false
             )
         }
@@ -180,34 +185,42 @@ private fun Header() {
             contentDescription = "Profile photo",
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(56.dp)
+                .size(40.dp)
                 .clip(CircleShape)
-                .border(2.dp, Cyan, CircleShape)
+                .border(1.dp, PrimaryPressed, CircleShape)
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "$greeting, Rahim",
                 color = Color.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.36).sp,
                 maxLines = 1
             )
-            Text(text = todayText, color = Secondary, fontSize = 15.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = todayText,
+                color = TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
         }
         Box(
             modifier = Modifier
-                .size(52.dp)
+                .size(40.dp)
                 .clip(CircleShape)
-                .background(Card)
+                .background(Surface01)
                 .clickable { },
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Filled.Notifications,
+                imageVector = Icons.Outlined.Notifications,
                 contentDescription = "Notifications",
                 tint = Color.White,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
     }
@@ -230,17 +243,17 @@ private fun WeekSelector() {
         for (offset in 0..6) {
             val date = weekStart.plusDays(offset.toLong())
             val selected = date == selectedDate
-            val shape = RoundedCornerShape(16.dp)
+            val shape = RoundedCornerShape(10.dp)
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(76.dp)
+                    .height(64.dp)
                     .clip(shape)
                     .background(
                         if (selected) {
-                            Brush.verticalGradient(listOf(Cyan, CyanDeep))
+                            Brush.verticalGradient(listOf(Primary, Color(0xFF00D4FF)))
                         } else {
-                            Brush.verticalGradient(listOf(Card, Card))
+                            Brush.verticalGradient(listOf(Surface01, Surface01))
                         }
                     )
                     .clickable { selectedDate = date },
@@ -249,15 +262,16 @@ private fun WeekSelector() {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = date.format(dayFormatter),
-                        color = if (selected) DarkText else Secondary,
-                        fontSize = 14.sp
+                        color = if (selected) ProgressTrack else TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
                     )
-                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = date.dayOfMonth.toString(),
-                        color = if (selected) DarkText else Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                        color = if (selected) Bg else Color.White,
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -270,15 +284,14 @@ private fun WorkoutCard() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(236.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(Card)
+            .height(190.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Surface03)
     ) {
         Image(
             bitmap = rememberEmbeddedImage(EmbeddedImages.workout),
             contentDescription = "Today's workout",
             contentScale = ContentScale.Crop,
-            alignment = Alignment.CenterEnd,
             modifier = Modifier.fillMaxSize()
         )
         Box(
@@ -286,51 +299,63 @@ private fun WorkoutCard() {
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(
-                            Color(0xF20A161D),
-                            Color(0xCC0A161D),
-                            Color(0x260A161D)
+                        colorStops = arrayOf(
+                            0f to Color(0xE61D3038),
+                            0.57f to Color(0xE61D3038),
+                            0.81f to Color.Transparent,
+                            1f to Color.Transparent
                         )
                     )
                 )
         )
-        Column(modifier = Modifier.padding(24.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(start = 24.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
             Text(
-                text = "TODAY'S WORKOUT",
-                color = Cyan,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
+                text = "TODAY’S WORKOUT",
+                color = Primary,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = "Chest, Shoulder,\nTriceps",
+                text = "Chest, Shoulder, Triceps",
                 color = Color.White,
-                fontSize = 29.sp,
-                lineHeight = 34.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 18.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.36).sp,
+                maxLines = 1
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "35 min  •  12 exercises  •  48 Set",
-                color = Color(0xFFD5E2E8),
-                fontSize = 14.sp
+                color = Color.White,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
             )
-            Spacer(Modifier.weight(1f))
-            Button(
-                onClick = { },
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Cyan,
-                    contentColor = DarkText
-                ),
-                modifier = Modifier.height(48.dp)
+            Spacer(Modifier.height(32.dp))
+            Box(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(21.dp))
+                    .background(
+                        Brush.horizontalGradient(listOf(Primary, Color(0xFF00D4FF)))
+                    )
+                    .clickable { }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Start workout",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 14.dp)
+                    color = TextInverse,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
@@ -342,9 +367,11 @@ private fun NutritionCard() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Card)
-            .padding(22.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(listOf(Surface02, Color(0xFF0C151A)))
+            )
+            .padding(16.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -353,22 +380,25 @@ private fun NutritionCard() {
             Text(
                 text = "Daily Nutrition",
                 color = Color.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.16).sp,
                 modifier = Modifier.weight(1f)
             )
             OutlineActionButton(text = "Calculate  ›")
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             KcalRing()
             Spacer(Modifier.width(20.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                MacroRow("Protein", "25 / 140 g", 25f / 140f, Cyan)
-                Spacer(Modifier.height(18.dp))
-                MacroRow("Carbs", "53 / 225 g", 53f / 225f, Color(0xFFB388FF))
-                Spacer(Modifier.height(18.dp))
-                MacroRow("Fat", "12 / 60 g", 12f / 60f, Color(0xFFFFB74D))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(13.dp)
+            ) {
+                MacroRow("Protein", "25 / 140 g", Color(0xFF00E5FF))
+                MacroRow("Carbs", "53 / 225 g", Color(0xFFC084FC))
+                MacroRow("Fat", "12 / 60 g", Color(0xFFFFB547))
             }
         }
     }
@@ -376,13 +406,13 @@ private fun NutritionCard() {
 
 @Composable
 private fun KcalRing() {
-    Box(modifier = Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.size(106.dp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 14.dp.toPx()
+            val stroke = 8.dp.toPx()
             val inset = stroke / 2
             val arcSize = Size(size.width - stroke, size.height - stroke)
             drawArc(
-                color = Track,
+                color = ProgressTrack,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -391,9 +421,9 @@ private fun KcalRing() {
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
             drawArc(
-                color = Cyan,
+                color = Primary,
                 startAngle = -90f,
-                sweepAngle = 360f * 0.18f,
+                sweepAngle = 72f,
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = arcSize,
@@ -404,48 +434,79 @@ private fun KcalRing() {
             Text(
                 text = "1,580",
                 color = Color.White,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 20.sp,
+                lineHeight = 32.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp
             )
-            Text(text = "kcal left", color = Secondary, fontSize = 14.sp)
+            Text(
+                text = "kcal left",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
         }
     }
 }
 
 @Composable
-private fun MacroRow(label: String, value: String, fraction: Float, color: Color) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(text = label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Text(text = value, color = Secondary, fontSize = 14.sp)
-    }
-    Spacer(Modifier.height(8.dp))
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(7.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Track)
-    ) {
+private fun MacroRow(label: String, value: String, color: Color) {
+    Column {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = (-0.12).sp,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = value,
+                color = TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = (-0.12).sp
+            )
+        }
+        Spacer(Modifier.height(4.dp))
         Box(
             modifier = Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .height(7.dp)
-                .clip(RoundedCornerShape(50))
-                .background(color)
-        )
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(ProgressTrack)
+        ) {
+            // Completed width is 33dp for every macro in the Figma frame.
+            Box(
+                modifier = Modifier
+                    .width(33.dp)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(color)
+            )
+        }
     }
 }
 
 @Composable
 private fun OutlineActionButton(text: String) {
-    OutlinedButton(
-        onClick = { },
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, Cyan),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
-        modifier = Modifier.height(40.dp)
+    Box(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, PrimaryPressed, RoundedCornerShape(8.dp))
+            .clickable { }
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(text = text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = text,
+            color = Primary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.12).sp
+        )
     }
 }
 
@@ -462,8 +523,8 @@ private fun MealCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Card)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Surface01)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -472,41 +533,52 @@ private fun MealCard(
             contentDescription = name,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .size(64.dp)
+                .clip(RoundedCornerShape(12.dp))
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = "$mealType  •  $time", color = Secondary, fontSize = 14.sp)
+            Text(
+                text = "$mealType  •  $time",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = (-0.12).sp,
+                maxLines = 1
+            )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = name,
                 color = Color.White,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 16.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.16).sp,
+                maxLines = 1
             )
             Spacer(Modifier.height(4.dp))
-            Text(text = kcal, color = Secondary, fontSize = 14.sp)
+            Text(
+                text = kcal,
+                color = TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Box(
             modifier = Modifier
-                .size(52.dp)
+                .size(40.dp)
                 .clip(CircleShape)
-                .background(if (done) Color(0xFF063F42) else Color.Transparent)
-                .border(
-                    width = if (done) 0.dp else 1.5.dp,
-                    color = if (done) Color.Transparent else Track,
-                    shape = CircleShape
-                )
+                .background(if (done) PrimarySoft else Surface03)
                 .clickable { done = !done },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Filled.Check,
                 contentDescription = if (done) "Meal completed" else "Mark meal complete",
-                tint = if (done) Color.White else Secondary,
-                modifier = Modifier.size(28.dp)
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
             )
         }
     }
@@ -521,21 +593,22 @@ private fun BottomNav(
     modifier: Modifier = Modifier
 ) {
     val items = listOf(
-        NavItem("Home", Icons.Filled.Home),
-        NavItem("Workout", Icons.Filled.FitnessCenter),
-        NavItem("Meal", Icons.Filled.Restaurant),
-        NavItem("Profile", Icons.Filled.Person)
+        NavItem("Home", Icons.Outlined.Home),
+        NavItem("Workout", Icons.Outlined.FitnessCenter),
+        NavItem("Meal", Icons.Outlined.Restaurant),
+        NavItem("Profile", Icons.Outlined.Person)
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 18.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Color(0xF2142029))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(50))
-            .padding(vertical = 12.dp)
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 16.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Surface02.copy(alpha = 0.7f))
+            .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 20.dp, vertical = 8.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
             items.forEachIndexed { index, item ->
@@ -543,20 +616,22 @@ private fun BottomNav(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable { onTabSelected(index) },
+                        .clickable { onTabSelected(index) }
+                        .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
                         imageVector = item.icon,
                         contentDescription = item.label,
-                        tint = if (selected) Cyan else Secondary,
-                        modifier = Modifier.size(28.dp)
+                        tint = if (selected) Primary else TextSecondary,
+                        modifier = Modifier.size(24.dp)
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = item.label,
-                        color = if (selected) Cyan else Secondary,
-                        fontSize = 13.sp
+                        color = if (selected) Primary else TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
                     )
                 }
             }
