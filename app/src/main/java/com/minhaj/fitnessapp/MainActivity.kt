@@ -75,6 +75,10 @@ import androidx.core.content.FileProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -121,11 +125,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun HomeScreen() {
     var selectedTab by remember { mutableStateOf(0) }
+    val hazeState = remember { HazeState() }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .hazeSource(hazeState)
                 .verticalScroll(rememberScrollState())
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp)
@@ -177,6 +183,7 @@ fun HomeScreen() {
         UpdatePrompt()
 
         BottomNav(
+            hazeState = hazeState,
             selectedTab = selectedTab,
             onTabSelected = { selectedTab = it },
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -647,6 +654,7 @@ private data class NavItem(val label: String, val icon: ImageVector)
 
 @Composable
 private fun BottomNav(
+    hazeState: HazeState,
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -665,7 +673,12 @@ private fun BottomNav(
             .padding(horizontal = 12.dp)
             .padding(bottom = 16.dp)
             .clip(RoundedCornerShape(999.dp))
-            .background(Surface02.copy(alpha = 0.7f))
+            .hazeEffect(hazeState) {
+                blurRadius = 24.dp
+                backgroundColor = Surface02
+                tint = HazeTint(Surface02.copy(alpha = 0.55f))
+                noiseFactor = 0.05f
+            }
             .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
             .padding(horizontal = 20.dp, vertical = 8.dp)
     ) {
