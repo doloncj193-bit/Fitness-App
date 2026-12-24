@@ -428,23 +428,10 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSkip: () -> Unit) {
                     .height(505.dp)
             ) {
                 Image(
-                    bitmap = rememberEmbeddedImage(EmbeddedImages.workout),
+                    bitmap = rememberEmbeddedImage(EmbeddedImages.welcome),
                     contentDescription = "Welcome",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to Color(0x7A050C10),
-                                    0.42f to Color(0x03050C10),
-                                    1f to OBg
-                                )
-                            )
-                        )
                 )
                 Text(
                     text = "Skip",
@@ -463,7 +450,8 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSkip: () -> Unit) {
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.Bottom
             ) {
                 Box(
                     modifier = Modifier
@@ -502,6 +490,7 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSkip: () -> Unit) {
                     lineHeight = 22.sp
                 )
             }
+            Spacer(Modifier.height(24.dp))
             PrimaryButton(text = "Get Started", onClick = onGetStarted)
         }
     }
