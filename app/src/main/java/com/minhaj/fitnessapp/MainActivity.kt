@@ -124,11 +124,34 @@ class MainActivity : ComponentActivity() {
                     var onboardingDone by remember {
                         mutableStateOf(isOnboardingCompleted(this@MainActivity))
                     }
+                    // Existing users who completed onboarding are treated as
+                    // logged in, so an update never forces them through Auth.
+                    var loggedIn by remember {
+                        mutableStateOf(
+                            isLoggedIn(this@MainActivity) ||
+                                isOnboardingCompleted(this@MainActivity)
+                        )
+                    }
+                    var showSignedOut by remember { mutableStateOf(false) }
                     Box(modifier = Modifier.fillMaxSize()) {
-                        if (onboardingDone) {
-                            HomeScreen(initialGoalName = savedHomeGoalName(this@MainActivity))
-                        } else {
-                            OnboardingFlow(onFinished = { onboardingDone = true })
+                        when {
+                            showSignedOut -> SignedOutScreen(
+                                onLogin = { showSignedOut = false }
+                            )
+                            !loggedIn -> AuthFlow(
+                                onAuthenticated = { loggedIn = true }
+                            )
+                            !onboardingDone -> OnboardingFlow(
+                                onFinished = { onboardingDone = true }
+                            )
+                            else -> HomeScreen(
+                                initialGoalName = savedHomeGoalName(this@MainActivity),
+                                onLogout = {
+                                    logOut(this@MainActivity)
+                                    loggedIn = false
+                                    showSignedOut = true
+                                }
+                            )
                         }
                         UpdatePrompt()
                     }
@@ -139,15 +162,29 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun HomeScreen(initialGoalName: String? = null) {
+fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
     var selectedTab by remember { mutableStateOf(0) }
     val hazeState = remember { HazeState() }
-    var selectedGoal by remember {
-        mutableStateOf(Goals.firstOrNull { it.name == initialGoalName } ?: Goals.first())
+    val context = LocalContext.current
+    var goalRefresh by remember { mutableIntStateOf(0) }
+    var profileStartNotifications by remember { mutableStateOf(false) }
+    // Re-read the saved goal whenever Profile edits it or the tab changes,
+    // so the Home badge always reflects the onboarding/profile selection.
+    val selectedGoal = remember(goalRefresh, selectedTab) {
+        val saved = savedHomeGoalName(context) ?: initialGoalName
+        Goals.firstOrNull { it.name == saved } ?: Goals.first()
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        when (selectedTab) {
+            1 -> WorkoutFlow()
+            3 -> ProfileFlow(
+                onLogout = onLogout,
+                startAtNotifications = profileStartNotifications,
+                onDataChanged = { goalRefresh++ }
+            )
+            // Home (0) and Meal (2, no Figma design yet) show the Home content.
+            else -> Column(modifier = Modifier.fillMaxSize()) {
             // Sticky: greeting, notification and date selector stay fixed.
             Column(
                 modifier = Modifier
@@ -157,7 +194,14 @@ fun HomeScreen(initialGoalName: String? = null) {
                     .padding(horizontal = 16.dp)
                     .padding(top = 16.dp, bottom = 12.dp)
             ) {
-                Header(goal = selectedGoal, onAvatarClick = { selectedTab = 3 })
+                Header(
+                    goal = selectedGoal,
+                    onAvatarClick = { selectedTab = 3 },
+                    onBellClick = {
+                        profileStartNotifications = true
+                        selectedTab = 3
+                    }
+                )
                 Spacer(Modifier.height(18.dp))
                 WeekSelector()
             }
@@ -210,19 +254,20 @@ fun HomeScreen(initialGoalName: String? = null) {
                 }
             }
             }
+            }
         }
 
         BottomNav(
             hazeState = hazeState,
             selectedTab = selectedTab,
-            onTabSelected = { selectedTab = it },
+            onTabSelected = { profileStartNotifications = false; selectedTab = it },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 }
 
 @Composable
-private fun Header(goal: Goal, onAvatarClick: () -> Unit) {
+private fun Header(goal: Goal, onAvatarClick: () -> Unit, onBellClick: () -> Unit) {
     val greeting = when (LocalTime.now().hour) {
         in 5..11 -> "Good Morning!"     // 5:00 AM - 11:59 AM
         in 12..16 -> "Good Afternoon!"  // 12:00 PM - 5:00 PM
@@ -276,7 +321,7 @@ private fun Header(goal: Goal, onAvatarClick: () -> Unit) {
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(Surface01)
-                .clickable { },
+                .clickable { onBellClick() },
             contentAlignment = Alignment.Center
         ) {
             Icon(
