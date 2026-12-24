@@ -166,9 +166,9 @@ fun HomeScreen() {
             var meals by remember {
                 mutableStateOf(
                     listOf(
-                        Meal("Lunch", "1:00 PM", "Rice - Fish - Vegetable", "480 kcal", false),
-                        Meal("Pre Workout Snacks", "4:30 PM", "Chicken bowl", "480 kcal", false),
-                        Meal("Dinner", "8:30 PM", "Chicken - Salad - Yogurt", "480 kcal", false)
+                        Meal("Lunch", "1:00 PM", "Rice - Fish - Vegetable", "480 kcal", false, EmbeddedImages.mealLunch),
+                        Meal("Pre Workout Snacks", "4:30 PM", "Chicken bowl", "480 kcal", false, EmbeddedImages.mealSnacks),
+                        Meal("Dinner", "8:30 PM", "Chicken - Salad - Yogurt", "480 kcal", false, EmbeddedImages.mealDinner)
                     )
                 )
             }
@@ -543,7 +543,8 @@ private data class Meal(
     val time: String,
     val name: String,
     val kcal: String,
-    val done: Boolean
+    val done: Boolean,
+    val image: String
 )
 
 @Composable
@@ -575,7 +576,7 @@ private fun MealCard(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Image(
-            bitmap = rememberEmbeddedImage(EmbeddedImages.meal),
+            bitmap = rememberEmbeddedImage(meal.image),
             contentDescription = meal.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier
