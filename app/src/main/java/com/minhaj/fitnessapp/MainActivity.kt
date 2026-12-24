@@ -132,6 +132,8 @@ class MainActivity : ComponentActivity() {
 fun HomeScreen() {
     var selectedTab by remember { mutableStateOf(0) }
     val hazeState = remember { HazeState() }
+    var selectedGoal by remember { mutableStateOf(Goals.first()) }
+    var showGoalDetails by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -144,7 +146,7 @@ fun HomeScreen() {
                     .padding(horizontal = 16.dp)
                     .padding(top = 16.dp, bottom = 12.dp)
             ) {
-                Header(onAvatarClick = { selectedTab = 3 })
+                Header(goal = selectedGoal, onAvatarClick = { selectedTab = 3 }, onGoalClick = { showGoalDetails = true })
                 Spacer(Modifier.height(18.dp))
                 WeekSelector()
             }
@@ -159,6 +161,8 @@ fun HomeScreen() {
             WorkoutCard()
             Spacer(Modifier.height(12.dp))
             NutritionCard()
+            Spacer(Modifier.height(12.dp))
+            GoalProgressCard(goal = selectedGoal)
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -197,6 +201,14 @@ fun HomeScreen() {
             }
         }
 
+        if (showGoalDetails) {
+            GoalDetailsDialog(
+                selectedGoal = selectedGoal,
+                onGoalSelected = { selectedGoal = it },
+                onDismiss = { showGoalDetails = false }
+            )
+        }
+
         UpdatePrompt()
 
         BottomNav(
@@ -209,7 +221,7 @@ fun HomeScreen() {
 }
 
 @Composable
-private fun Header(onAvatarClick: () -> Unit) {
+private fun Header(goal: Goal, onAvatarClick: () -> Unit, onGoalClick: () -> Unit) {
     val greeting = when (LocalTime.now().hour) {
         in 5..11 -> "Good Morning!"     // 5:00 AM - 11:59 AM
         in 12..16 -> "Good Afternoon!"  // 12:00 PM - 5:00 PM
@@ -251,6 +263,23 @@ private fun Header(onAvatarClick: () -> Unit) {
                 fontSize = 12.sp,
                 lineHeight = 16.sp
             )
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(PrimarySoft)
+                    .border(1.dp, PrimaryPressed, RoundedCornerShape(999.dp))
+                    .clickable { onGoalClick() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "${goal.emoji} ${goal.name}",
+                    color = Primary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -951,4 +980,170 @@ private fun downloadAndInstall(
             Handler(Looper.getMainLooper()).post { onDone() }
         }
     }.start()
+}
+
+// ---------------------------------------------------------------------------
+// Goal badge, Goal Progress section and Goal Details dialog.
+// ---------------------------------------------------------------------------
+
+private data class Goal(
+    val name: String,
+    val emoji: String,
+    val progressTitle: String,
+    val progressDetail: String,
+    val fraction: Float
+)
+
+private val Goals = listOf(
+    Goal("Weight Loss", "🎯", "82 kg → 75 kg", "3 kg lost", 3f / 7f),
+    Goal("Muscle Gain", "💪", "Strength Progress", "Personal Records", 0.6f),
+    Goal("Weight Gain", "⚖️", "55 kg → 65 kg", "2 kg gained", 0.2f),
+    Goal("Stay Fit", "🏃", "Weekly Workouts", "4/5 completed", 0.8f),
+    Goal("Flexibility", "🧘", "Mobility Progress", "Sessions Completed", 0.5f),
+    Goal("Maintain Weight", "⚡", "Current Weight", "Target Range", 0.9f)
+)
+
+@Composable
+private fun GoalProgressCard(goal: Goal) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(listOf(Surface02, Color(0xFF0C151A)))
+            )
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Goal Progress",
+                color = Color.White,
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.16).sp,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${goal.emoji} ${goal.name}",
+                color = Primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = goal.progressTitle,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = goal.progressDetail,
+                color = TextSecondary,
+                fontSize = 12.sp
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(ProgressTrack)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(goal.fraction)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        Brush.horizontalGradient(listOf(Primary, Color(0xFF00D4FF)))
+                    )
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "${(goal.fraction * 100).toInt()}% of goal",
+            color = TextSecondary,
+            fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun GoalDetailsDialog(
+    selectedGoal: Goal,
+    onGoalSelected: (Goal) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Surface02,
+        title = {
+            Text(
+                text = "Goal Details",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "${selectedGoal.emoji} ${selectedGoal.name}",
+                    color = Primary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${selectedGoal.progressTitle} · ${selectedGoal.progressDetail}",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Change goal",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                Goals.forEach { goal ->
+                    val selected = goal == selectedGoal
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) PrimarySoft else Surface01)
+                            .border(
+                                1.dp,
+                                if (selected) PrimaryPressed else Surface03,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onGoalSelected(goal) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "${goal.emoji}  ${goal.name}",
+                            color = if (selected) Primary else Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Done", color = Primary, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
