@@ -443,7 +443,7 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSkip: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(505.dp)
+                    .weight(1f)
             ) {
                 Image(
                     bitmap = rememberEmbeddedImage(EmbeddedImages.welcome),
@@ -467,9 +467,8 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSkip: () -> Unit) {
             }
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.Bottom
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 20.dp)
             ) {
                 Box(
                     modifier = Modifier
