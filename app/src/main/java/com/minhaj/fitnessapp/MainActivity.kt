@@ -39,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -130,19 +131,28 @@ fun HomeScreen() {
     val hazeState = remember { HazeState() }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(hazeState)
-                .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(top = 16.dp, bottom = 112.dp)
-        ) {
-            Header()
-            Spacer(Modifier.height(18.dp))
-            WeekSelector()
-            Spacer(Modifier.height(12.dp))
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Sticky: greeting, notification and date selector stay fixed.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Bg)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 16.dp, bottom = 12.dp)
+            ) {
+                Header()
+                Spacer(Modifier.height(18.dp))
+                WeekSelector()
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(hazeState)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 112.dp)
+            ) {
             WorkoutCard()
             Spacer(Modifier.height(12.dp))
             NutritionCard()
@@ -179,6 +189,7 @@ fun HomeScreen() {
                         onDismiss = { meals = meals - meal }
                     )
                 }
+            }
             }
         }
 
@@ -257,7 +268,7 @@ private fun Header() {
 @Composable
 private fun WeekSelector() {
     val today = remember { LocalDate.now() }
-    var selectedDate by remember { mutableStateOf(today) }
+    val selectedDate = today
     // Selected date always stays in the middle: 3 days before, 3 days after.
     // Each new day the whole strip shifts one step to the left.
     val windowStart = selectedDate.minusDays(3)
@@ -282,8 +293,7 @@ private fun WeekSelector() {
                         } else {
                             Brush.verticalGradient(listOf(Surface01, Surface01))
                         }
-                    )
-                    .clickable { selectedDate = date },
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -665,6 +675,7 @@ private fun BottomNav(
         NavItem("Home", Icons.Outlined.Home),
         NavItem("Workout", Icons.Outlined.FitnessCenter),
         NavItem("Meal", Icons.Outlined.Restaurant),
+        NavItem("Goal", Icons.Outlined.Flag),
         NavItem("Profile", Icons.Outlined.Person)
     )
 
