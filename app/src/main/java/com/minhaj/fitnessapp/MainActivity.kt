@@ -121,7 +121,14 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
-                    HomeScreen()
+                    var onboardingDone by remember {
+                        mutableStateOf(isOnboardingCompleted(this@MainActivity))
+                    }
+                    if (onboardingDone) {
+                        HomeScreen(initialGoalName = savedHomeGoalName(this@MainActivity))
+                    } else {
+                        OnboardingFlow(onFinished = { onboardingDone = true })
+                    }
                 }
             }
         }
@@ -129,10 +136,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(initialGoalName: String? = null) {
     var selectedTab by remember { mutableStateOf(0) }
     val hazeState = remember { HazeState() }
-    var selectedGoal by remember { mutableStateOf(Goals.first()) }
+    var selectedGoal by remember {
+        mutableStateOf(Goals.firstOrNull { it.name == initialGoalName } ?: Goals.first())
+    }
     var showGoalDetails by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
