@@ -179,6 +179,7 @@ fun HomeScreen() {
             var meals by remember {
                 mutableStateOf(
                     listOf(
+                        Meal("Breakfast", "8:00 AM", "Eggs - Oats - Banana", "480 kcal", false, EmbeddedImages.mealBreakfast),
                         Meal("Lunch", "1:00 PM", "Rice - Fish - Vegetable", "480 kcal", false, EmbeddedImages.mealLunch),
                         Meal("Pre Workout Snacks", "4:30 PM", "Chicken bowl", "480 kcal", false, EmbeddedImages.mealSnacks),
                         Meal("Dinner", "8:30 PM", "Chicken - Salad - Yogurt", "480 kcal", false, EmbeddedImages.mealDinner)
