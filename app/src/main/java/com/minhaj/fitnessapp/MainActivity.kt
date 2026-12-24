@@ -145,7 +145,6 @@ fun HomeScreen(initialGoalName: String? = null) {
     var selectedGoal by remember {
         mutableStateOf(Goals.firstOrNull { it.name == initialGoalName } ?: Goals.first())
     }
-    var showGoalDetails by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -158,7 +157,7 @@ fun HomeScreen(initialGoalName: String? = null) {
                     .padding(horizontal = 16.dp)
                     .padding(top = 16.dp, bottom = 12.dp)
             ) {
-                Header(goal = selectedGoal, onAvatarClick = { selectedTab = 3 }, onGoalClick = { showGoalDetails = true })
+                Header(goal = selectedGoal, onAvatarClick = { selectedTab = 3 })
                 Spacer(Modifier.height(18.dp))
                 WeekSelector()
             }
@@ -213,14 +212,6 @@ fun HomeScreen(initialGoalName: String? = null) {
             }
         }
 
-        if (showGoalDetails) {
-            GoalDetailsDialog(
-                selectedGoal = selectedGoal,
-                onGoalSelected = { selectedGoal = it },
-                onDismiss = { showGoalDetails = false }
-            )
-        }
-
         BottomNav(
             hazeState = hazeState,
             selectedTab = selectedTab,
@@ -231,7 +222,7 @@ fun HomeScreen(initialGoalName: String? = null) {
 }
 
 @Composable
-private fun Header(goal: Goal, onAvatarClick: () -> Unit, onGoalClick: () -> Unit) {
+private fun Header(goal: Goal, onAvatarClick: () -> Unit) {
     val greeting = when (LocalTime.now().hour) {
         in 5..11 -> "Good Morning!"     // 5:00 AM - 11:59 AM
         in 12..16 -> "Good Afternoon!"  // 12:00 PM - 5:00 PM
@@ -269,7 +260,6 @@ private fun Header(goal: Goal, onAvatarClick: () -> Unit, onGoalClick: () -> Uni
                     .clip(RoundedCornerShape(999.dp))
                     .background(PrimarySoft)
                     .border(1.dp, PrimaryPressed, RoundedCornerShape(999.dp))
-                    .clickable { onGoalClick() }
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
