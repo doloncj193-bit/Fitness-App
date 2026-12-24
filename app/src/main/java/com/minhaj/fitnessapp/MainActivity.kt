@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -164,10 +165,12 @@ fun HomeScreen() {
                 )
             }
             meals.forEach { meal ->
-                MealCard(
-                    meal = meal,
-                    onDismiss = { meals = meals - meal }
-                )
+                key(meal.mealType) {
+                    MealCard(
+                        meal = meal,
+                        onDismiss = { meals = meals - meal }
+                    )
+                }
             }
         }
 
