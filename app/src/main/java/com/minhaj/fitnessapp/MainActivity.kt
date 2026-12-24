@@ -135,16 +135,18 @@ fun HomeScreen() {
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Sticky: only the greeting section and notification stay fixed.
+            // Sticky: greeting, notification and date selector stay fixed.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Bg)
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp)
-                    .padding(top = 16.dp)
+                    .padding(top = 16.dp, bottom = 12.dp)
             ) {
                 Header(onAvatarClick = { selectedTab = 3 })
+                Spacer(Modifier.height(18.dp))
+                WeekSelector()
             }
             Column(
                 modifier = Modifier
@@ -154,9 +156,6 @@ fun HomeScreen() {
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 112.dp)
             ) {
-            Spacer(Modifier.height(18.dp))
-            WeekSelector()
-            Spacer(Modifier.height(12.dp))
             WorkoutCard()
             Spacer(Modifier.height(12.dp))
             NutritionCard()
