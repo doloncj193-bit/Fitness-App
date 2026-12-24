@@ -109,6 +109,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
     val answers = remember { Answers() }
     var step by remember { mutableIntStateOf(1) }
     var showSkipDialog by remember { mutableStateOf(false) }
+    var editingFromSummary by remember { mutableStateOf(false) }
 
     fun finish(save: Boolean = true) {
         if (!save) {
@@ -146,7 +147,24 @@ fun OnboardingFlow(onFinished: () -> Unit) {
     }
 
     fun next() {
-        if (step < 14) step++ else finish()
+        when {
+            // Editing from the summary: Save returns straight to the summary.
+            editingFromSummary -> {
+                editingFromSummary = false
+                step = 14
+            }
+            step < 14 -> step++
+            else -> finish()
+        }
+    }
+
+    fun back() {
+        if (editingFromSummary) {
+            editingFromSummary = false
+            step = 14
+        } else if (step > 1) {
+            step--
+        }
     }
 
     fun skip() {
@@ -154,7 +172,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
         showSkipDialog = true
     }
 
-    BackHandler(enabled = step > 1) { step-- }
+    BackHandler(enabled = step > 1) { back() }
 
     if (showSkipDialog) {
         AlertDialog(
@@ -231,7 +249,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
                     .size(42.dp)
                     .clip(CircleShape)
                     .background(OSurface02)
-                    .clickable { step-- },
+                    .clickable { back() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -402,13 +420,13 @@ fun OnboardingFlow(onFinished: () -> Unit) {
                     onSelect = { answers.mealPlan = it }
                 )
                 13 -> AllergyPicker(answers)
-                14 -> SummaryList(answers, onEditStep = { step = it })
+                14 -> SummaryList(answers, onEditStep = { editingFromSummary = true; step = it })
             }
             Spacer(Modifier.height(24.dp))
         }
 
         PrimaryButton(
-            text = if (step == 14) "Confirm & Continue" else "Continue",
+            text = when { step == 14 -> "Confirm & Continue"; editingFromSummary -> "Save"; else -> "Continue" },
             onClick = { next() }
         )
     }
