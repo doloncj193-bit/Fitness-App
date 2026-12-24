@@ -258,10 +258,9 @@ private fun Header() {
 private fun WeekSelector() {
     val today = remember { LocalDate.now() }
     var selectedDate by remember { mutableStateOf(today) }
-    // Week starts on Saturday, matching the design (Sat -> Fri).
-    val weekStart = remember(today) {
-        today.minusDays(((today.dayOfWeek.value + 1) % 7).toLong())
-    }
+    // Selected date always stays in the middle: 3 days before, 3 days after.
+    // Each new day the whole strip shifts one step to the left.
+    val windowStart = selectedDate.minusDays(3)
     val dayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
 
     Row(
@@ -269,7 +268,7 @@ private fun WeekSelector() {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         for (offset in 0..6) {
-            val date = weekStart.plusDays(offset.toLong())
+            val date = windowStart.plusDays(offset.toLong())
             val selected = date == selectedDate
             val shape = RoundedCornerShape(10.dp)
             Box(
