@@ -10,6 +10,9 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -52,10 +55,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -76,6 +81,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 // Design tokens from the Figma Home frame (412dp wide).
@@ -148,29 +154,22 @@ fun HomeScreen() {
                 OutlineActionButton(text = "View plan  ›")
             }
             Spacer(Modifier.height(16.dp))
-            MealCard(
-                mealType = "Lunch",
-                time = "1:00 PM",
-                name = "Rice - Fish - Vegetable",
-                kcal = "480 kcal",
-                initiallyDone = true
-            )
-            Spacer(Modifier.height(16.dp))
-            MealCard(
-                mealType = "Pre Workout Snacks",
-                time = "4:30 PM",
-                name = "Chicken bowl",
-                kcal = "480 kcal",
-                initiallyDone = false
-            )
-            Spacer(Modifier.height(16.dp))
-            MealCard(
-                mealType = "Dinner",
-                time = "8:30 PM",
-                name = "Chicken - Salad - Yogurt",
-                kcal = "480 kcal",
-                initiallyDone = false
-            )
+            var meals by remember {
+                mutableStateOf(
+                    listOf(
+                        Meal("Lunch", "1:00 PM", "Rice - Fish - Vegetable", "480 kcal", true),
+                        Meal("Pre Workout Snacks", "4:30 PM", "Chicken bowl", "480 kcal", false),
+                        Meal("Dinner", "8:30 PM", "Chicken - Salad - Yogurt", "480 kcal", false)
+                    )
+                )
+            }
+            meals.forEachIndexed { index, meal ->
+                if (index > 0) Spacer(Modifier.height(16.dp))
+                MealCard(
+                    meal = meal,
+                    onDismiss = { meals = meals - meal }
+                )
+            }
         }
 
         UpdatePrompt()
@@ -528,19 +527,31 @@ private fun OutlineActionButton(text: String) {
     }
 }
 
+private data class Meal(
+    val mealType: String,
+    val time: String,
+    val name: String,
+    val kcal: String,
+    val done: Boolean
+)
+
 @Composable
 private fun MealCard(
-    mealType: String,
-    time: String,
-    name: String,
-    kcal: String,
-    initiallyDone: Boolean
+    meal: Meal,
+    onDismiss: () -> Unit
 ) {
-    var done by remember { mutableStateOf(initiallyDone) }
+    val scope = rememberCoroutineScope()
+    val offsetX = remember { Animatable(0f) }
+    val cardAlpha = remember { Animatable(1f) }
+    var dismissing by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                translationX = offsetX.value
+                alpha = cardAlpha.value
+            }
             .clip(RoundedCornerShape(12.dp))
             .background(Surface01)
             .padding(16.dp),
@@ -548,7 +559,7 @@ private fun MealCard(
     ) {
         Image(
             bitmap = rememberEmbeddedImage(EmbeddedImages.meal),
-            contentDescription = name,
+            contentDescription = meal.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(64.dp)
@@ -557,7 +568,7 @@ private fun MealCard(
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "$mealType  •  $time",
+                text = "${meal.mealType}  •  ${meal.time}",
                 color = TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -567,7 +578,7 @@ private fun MealCard(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = name,
+                text = meal.name,
                 color = Color.White,
                 fontSize = 16.sp,
                 lineHeight = 16.sp,
@@ -577,7 +588,7 @@ private fun MealCard(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = kcal,
+                text = meal.kcal,
                 color = TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 16.sp
@@ -588,13 +599,30 @@ private fun MealCard(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(if (done) PrimarySoft else Surface03)
-                .clickable { done = !done },
+                .background(if (meal.done) PrimarySoft else Surface03)
+                .clickable {
+                    if (!dismissing) {
+                        dismissing = true
+                        scope.launch {
+                            launch {
+                                cardAlpha.animateTo(
+                                    0f,
+                                    tween(durationMillis = 450, easing = FastOutLinearInEasing)
+                                )
+                            }
+                            offsetX.animateTo(
+                                1200f,
+                                tween(durationMillis = 450, easing = FastOutLinearInEasing)
+                            )
+                            onDismiss()
+                        }
+                    }
+                },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Filled.Check,
-                contentDescription = if (done) "Meal completed" else "Mark meal complete",
+                contentDescription = "Complete meal",
                 tint = Color.White,
                 modifier = Modifier.size(24.dp)
             )
