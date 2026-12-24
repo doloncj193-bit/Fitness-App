@@ -676,7 +676,7 @@ private fun BottomNav(
             .hazeEffect(hazeState) {
                 blurRadius = 24.dp
                 backgroundColor = Surface02
-                tint = HazeTint(Surface02.copy(alpha = 0.55f))
+                tints = listOf(HazeTint(Surface02.copy(alpha = 0.55f)))
                 noiseFactor = 0.05f
             }
             .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
