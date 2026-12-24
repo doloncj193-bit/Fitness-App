@@ -228,9 +228,6 @@ private fun Header(goal: Goal, onAvatarClick: () -> Unit, onGoalClick: () -> Uni
         in 17..19 -> "Good Evening!"    // 5:00 PM - 8:00 PM
         else -> "Good Night!"           // 8:00 PM - 5:00 AM
     }
-    val todayText = LocalDate.now()
-        .format(DateTimeFormatter.ofPattern("EEE, d MMMM", Locale.ENGLISH))
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -255,13 +252,6 @@ private fun Header(goal: Goal, onAvatarClick: () -> Unit, onGoalClick: () -> Uni
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.36).sp,
                 maxLines = 1
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = todayText,
-                color = TextSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
             )
             Spacer(Modifier.height(6.dp))
             Box(
