@@ -1,0 +1,271 @@
+package com.minhaj.fitnessapp
+
+import android.content.Context
+import java.time.LocalDate
+import java.time.Period
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+// ---------------------------------------------------------------------------
+// Local functional layer (Phase 1, no backend): real nutrition math and
+// on-device persistence for meals, workout completions and weight entries.
+// Everything is stored in SharedPreferences so it can later sync to Supabase.
+// ---------------------------------------------------------------------------
+
+/** Onboarding answers, as saved in the "onboarding" SharedPreferences. */
+data class UserProfile(
+    val gender: String,
+    val dob: String,
+    val heightCm: Int,
+    val weightKg: Int,
+    val goal: String,
+    val targetKg: Int,
+    val level: String,
+    val frequency: Int,
+    val durationMin: Int,
+    val mealPlan: String
+) {
+    val age: Int get() = ageFromDob(dob)
+}
+
+fun loadUserProfile(context: Context): UserProfile {
+    val prefs = context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
+    return UserProfile(
+        gender = prefs.getString("gender", "Male") ?: "Male",
+        dob = prefs.getString("dob", "22 Jun 1998") ?: "22 Jun 1998",
+        heightCm = prefs.getInt("height_cm", 178),
+        weightKg = prefs.getInt("weight_kg", 72),
+        goal = prefs.getString("goal", "Build muscle") ?: "Build muscle",
+        targetKg = prefs.getInt("target_kg", 76),
+        level = prefs.getString("level", "Intermediate") ?: "Intermediate",
+        frequency = prefs.getInt("frequency", 4),
+        durationMin = prefs.getInt("duration_min", 40),
+        mealPlan = prefs.getString("meal_plan", "Everyday Balance") ?: "Everyday Balance"
+    )
+}
+
+private val DobFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+fun ageFromDob(dob: String, today: LocalDate = LocalDate.now()): Int {
+    val birth = runCatching { LocalDate.parse(dob.trim(), DobFormatter) }.getOrNull()
+        ?: return 30
+    return Period.between(birth, today).years.coerceIn(10, 100)
+}
+
+// ---- Nutrition engine ----
+
+data class NutritionPlan(
+    val bmr: Int,
+    val tdee: Int,
+    val calorieGoal: Int,
+    val proteinG: Int,
+    val carbsG: Int,
+    val fatG: Int
+)
+
+/**
+ * BMR via Mifflin-St Jeor, TDEE from weekly workout frequency, then a goal
+ * adjustment (lose -500, gain/muscle +300, maintain 0, floor 1200 kcal).
+ * Protein is set per kg of body weight by goal, fat is 25% of calories and
+ * carbs take the remainder.
+ */
+fun computeNutrition(profile: UserProfile): NutritionPlan {
+    val sexConstant = when (profile.gender) {
+        "Male" -> 5.0
+        "Female" -> -161.0
+        else -> -78.0 // midpoint for Other / Prefer not to say
+    }
+    val bmr = 10.0 * profile.weightKg + 6.25 * profile.heightCm -
+        5.0 * profile.age + sexConstant
+
+    val activityFactor = when (profile.frequency) {
+        in 0..1 -> 1.2
+        2 -> 1.375
+        3, 4 -> 1.55
+        5, 6 -> 1.725
+        else -> 1.9
+    }
+    val tdee = bmr * activityFactor
+
+    val adjustment = when (profile.goal) {
+        "Lose weight" -> -500
+        "Gain weight", "Build muscle" -> 300
+        else -> 0 // Maintain weight
+    }
+    val calorieGoal = max(1200, (tdee + adjustment).roundToInt())
+
+    val proteinPerKg = when (profile.goal) {
+        "Lose weight" -> 2.0
+        "Build muscle" -> 2.2
+        "Gain weight" -> 1.8
+        else -> 1.6 // Maintain weight
+    }
+    val proteinG = (proteinPerKg * profile.weightKg).roundToInt()
+    val fatG = (calorieGoal * 0.25 / 9.0).roundToInt()
+    val carbsG = max(0, (calorieGoal - proteinG * 4 - fatG * 9) / 4)
+
+    return NutritionPlan(
+        bmr = bmr.roundToInt(),
+        tdee = tdee.roundToInt(),
+        calorieGoal = calorieGoal,
+        proteinG = proteinG,
+        carbsG = carbsG,
+        fatG = fatG
+    )
+}
+
+/** Meal calorie split of the daily goal: Breakfast/Lunch/Snacks/Dinner. */
+val MealFractions: List<Pair<String, Double>> = listOf(
+    "Breakfast" to 0.25,
+    "Lunch" to 0.35,
+    "Pre Workout Snacks" to 0.10,
+    "Dinner" to 0.30
+)
+
+fun mealCalories(calorieGoal: Int): Map<String, Int> {
+    val result = LinkedHashMap<String, Int>()
+    var assigned = 0
+    MealFractions.forEachIndexed { index, (meal, fraction) ->
+        val kcal = if (index == MealFractions.lastIndex) {
+            calorieGoal - assigned // dinner absorbs rounding so the sum is exact
+        } else {
+            (calorieGoal * fraction).roundToInt()
+        }
+        result[meal] = kcal
+        assigned += kcal
+    }
+    return result
+}
+
+// ---- Today's completed meals ("daily" prefs, resets each day) ----
+
+private const val DAILY_PREFS = "daily"
+
+fun loadCompletedMeals(context: Context, today: LocalDate = LocalDate.now()): Set<String> {
+    val prefs = context.getSharedPreferences(DAILY_PREFS, Context.MODE_PRIVATE)
+    if (prefs.getString("meals_date", null) != today.toString()) return emptySet()
+    return prefs.getString("completed_meals", "")
+        ?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+}
+
+fun saveCompletedMeals(
+    context: Context,
+    meals: Set<String>,
+    today: LocalDate = LocalDate.now()
+) {
+    val prefs = context.getSharedPreferences(DAILY_PREFS, Context.MODE_PRIVATE)
+    val editor = prefs.edit()
+        .putString("meals_date", today.toString())
+        .putString("completed_meals", meals.joinToString(","))
+    if (meals.isNotEmpty()) {
+        // Remember every day with at least one logged meal (weekly nutrition).
+        val logged = prefs.getString("meal_log_dates", "")
+            ?.split(",")?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
+        logged.add(today.toString())
+        editor.putString("meal_log_dates", logged.sorted().joinToString(","))
+    }
+    editor.apply()
+}
+
+fun loadMealLogDates(context: Context): Set<LocalDate> {
+    val prefs = context.getSharedPreferences(DAILY_PREFS, Context.MODE_PRIVATE)
+    return prefs.getString("meal_log_dates", "")
+        ?.split(",")?.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?.toSet() ?: emptySet()
+}
+
+// ---- Workout completions ("activity" prefs: "yyyy-MM-dd:minutes,...") ----
+
+private const val ACTIVITY_PREFS = "activity"
+
+fun loadWorkoutCompletions(context: Context): Map<LocalDate, Int> {
+    val prefs = context.getSharedPreferences(ACTIVITY_PREFS, Context.MODE_PRIVATE)
+    val raw = prefs.getString("workout_completions", "") ?: ""
+    return raw.split(",").mapNotNull { entry ->
+        val parts = entry.split(":")
+        if (parts.size != 2) return@mapNotNull null
+        val date = runCatching { LocalDate.parse(parts[0]) }.getOrNull()
+            ?: return@mapNotNull null
+        date to (parts[1].toIntOrNull() ?: 0)
+    }.toMap()
+}
+
+fun recordWorkoutCompletion(
+    context: Context,
+    minutes: Int,
+    today: LocalDate = LocalDate.now()
+) {
+    val updated = loadWorkoutCompletions(context).toMutableMap()
+    updated[today] = minutes // one entry per day; re-finishing replaces it
+    context.getSharedPreferences(ACTIVITY_PREFS, Context.MODE_PRIVATE).edit()
+        .putString(
+            "workout_completions",
+            updated.entries.sortedBy { it.key }
+                .joinToString(",") { "${it.key}:${it.value}" }
+        )
+        .apply()
+}
+
+/**
+ * Consecutive completed days ending today, or yesterday if today's workout
+ * is still pending (so the streak doesn't break before the day is over).
+ */
+fun workoutStreak(
+    completions: Map<LocalDate, Int>,
+    today: LocalDate = LocalDate.now()
+): Int {
+    var day = if (today in completions) today else today.minusDays(1)
+    var streak = 0
+    while (day in completions) {
+        streak++
+        day = day.minusDays(1)
+    }
+    return streak
+}
+
+/** Monday..Sunday of the week containing [today]. */
+fun currentWeekDays(today: LocalDate = LocalDate.now()): List<LocalDate> {
+    val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
+    return (0..6).map { monday.plusDays(it.toLong()) }
+}
+
+// ---- Weight log ("weight_log" prefs: "yyyy-MM-dd:kg,...") ----
+
+private const val WEIGHT_PREFS = "weight_log"
+
+data class WeightEntry(val date: LocalDate, val kg: Int)
+
+fun loadWeightLog(context: Context): List<WeightEntry> {
+    val prefs = context.getSharedPreferences(WEIGHT_PREFS, Context.MODE_PRIVATE)
+    val raw = prefs.getString("entries", "") ?: ""
+    val entries = raw.split(",").mapNotNull { entry ->
+        val parts = entry.split(":")
+        if (parts.size != 2) return@mapNotNull null
+        val date = runCatching { LocalDate.parse(parts[0]) }.getOrNull()
+            ?: return@mapNotNull null
+        val kg = parts[1].toIntOrNull() ?: return@mapNotNull null
+        WeightEntry(date, kg)
+    }.sortedBy { it.date }
+    if (entries.isNotEmpty()) return entries
+    // Seed with the onboarding/current weight so progress has a starting point.
+    val seedKg = loadUserProfile(context).weightKg
+    val seed = listOf(WeightEntry(LocalDate.now(), seedKg))
+    saveWeightLog(context, seed)
+    return seed
+}
+
+private fun saveWeightLog(context: Context, entries: List<WeightEntry>) {
+    context.getSharedPreferences(WEIGHT_PREFS, Context.MODE_PRIVATE).edit()
+        .putString("entries", entries.joinToString(",") { "${it.date}:${it.kg}" })
+        .apply()
+}
+
+/** Appends a dated entry; editing again on the same day replaces that day. */
+fun appendWeightEntry(context: Context, kg: Int, today: LocalDate = LocalDate.now()) {
+    val entries = loadWeightLog(context)
+        .filter { it.date != today } + WeightEntry(today, kg)
+    saveWeightLog(context, entries.sortedBy { it.date })
+}

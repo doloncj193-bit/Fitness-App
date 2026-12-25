@@ -174,10 +174,21 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
         val saved = savedHomeGoalName(context) ?: initialGoalName
         Goals.firstOrNull { it.name == saved } ?: Goals.first()
     }
+    // Real local data, re-read after Profile edits / tab changes.
+    val profile = remember(goalRefresh, selectedTab) { loadUserProfile(context) }
+    val nutrition = remember(profile) { computeNutrition(profile) }
+    val todayWorkout = remember(profile) { todaysSuggestedWorkout(profile.frequency) }
+    var completedMeals by remember {
+        mutableStateOf(loadCompletedMeals(context))
+    }
+    var pendingWorkoutDay by remember { mutableStateOf<Int?>(null) }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
         when (selectedTab) {
-            1 -> WorkoutFlow()
+            1 -> WorkoutFlow(
+                initialSessionDay = pendingWorkoutDay,
+                onInitialSessionConsumed = { pendingWorkoutDay = null }
+            )
             3 -> ProfileFlow(
                 onLogout = onLogout,
                 startAtNotifications = profileStartNotifications,
@@ -213,11 +224,21 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 112.dp)
             ) {
-            WorkoutCard()
+            WorkoutCard(
+                today = todayWorkout,
+                durationMin = profile.durationMin,
+                onStart = {
+                    pendingWorkoutDay = todayWorkout.dayIndex
+                    selectedTab = 1
+                }
+            )
             Spacer(Modifier.height(12.dp))
-            NutritionCard()
+            NutritionCard(
+                plan = nutrition,
+                completedMeals = completedMeals
+            )
             Spacer(Modifier.height(12.dp))
-            GoalProgressCard(goal = selectedGoal)
+            GoalProgressCard(goal = selectedGoal, profile = profile)
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -235,21 +256,21 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
                 OutlineActionButton(text = "View plan  ›")
             }
             Spacer(Modifier.height(16.dp))
-            var meals by remember {
-                mutableStateOf(
-                    listOf(
-                        Meal("Breakfast", "8:00 AM", "Eggs - Oats - Banana", "480 kcal", false, EmbeddedImages.mealBreakfast),
-                        Meal("Lunch", "1:00 PM", "Rice - Fish - Vegetable", "480 kcal", false, EmbeddedImages.mealLunch),
-                        Meal("Pre Workout Snacks", "4:30 PM", "Chicken bowl", "480 kcal", false, EmbeddedImages.mealSnacks),
-                        Meal("Dinner", "8:30 PM", "Chicken - Salad - Yogurt", "480 kcal", false, EmbeddedImages.mealDinner)
-                    )
-                )
-            }
+            val mealKcal = mealCalories(nutrition.calorieGoal)
+            val meals = listOf(
+                Meal("Breakfast", "8:00 AM", "Eggs - Oats - Banana", mealKcal["Breakfast"] ?: 0, false, EmbeddedImages.mealBreakfast),
+                Meal("Lunch", "1:00 PM", "Rice - Fish - Vegetable", mealKcal["Lunch"] ?: 0, false, EmbeddedImages.mealLunch),
+                Meal("Pre Workout Snacks", "4:30 PM", "Chicken bowl", mealKcal["Pre Workout Snacks"] ?: 0, false, EmbeddedImages.mealSnacks),
+                Meal("Dinner", "8:30 PM", "Chicken - Salad - Yogurt", mealKcal["Dinner"] ?: 0, false, EmbeddedImages.mealDinner)
+            ).filter { it.mealType !in completedMeals }
             meals.forEach { meal ->
                 key(meal.mealType) {
                     MealCard(
                         meal = meal,
-                        onDismiss = { meals = meals - meal }
+                        onDismiss = {
+                            completedMeals = completedMeals + meal.mealType
+                            saveCompletedMeals(context, completedMeals)
+                        }
                     )
                 }
             }
@@ -268,6 +289,12 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
 
 @Composable
 private fun Header(goal: Goal, onAvatarClick: () -> Unit, onBellClick: () -> Unit) {
+    // Real display name from Profile (Edit Profile saves "display_name" in
+    // the "onboarding" prefs); first name only, Figma default until edited.
+    val context = LocalContext.current
+    val displayName = context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
+        .getString("display_name", "Rahim Ahmed") ?: "Rahim Ahmed"
+    val firstName = displayName.trim().substringBefore(' ').ifBlank { "Rahim" }
     val greeting = when (LocalTime.now().hour) {
         in 5..11 -> "Good Morning!"     // 5:00 AM - 11:59 AM
         in 12..16 -> "Good Afternoon!"  // 12:00 PM - 5:00 PM
@@ -291,7 +318,7 @@ private fun Header(goal: Goal, onAvatarClick: () -> Unit, onBellClick: () -> Uni
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "$greeting, Rahim",
+                text = "$greeting, $firstName",
                 color = Color.White,
                 fontSize = 18.sp,
                 lineHeight = 18.sp,
@@ -386,7 +413,7 @@ private fun WeekSelector() {
 }
 
 @Composable
-private fun WorkoutCard() {
+private fun WorkoutCard(today: TodayWorkout, durationMin: Int, onStart: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -421,7 +448,7 @@ private fun WorkoutCard() {
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "TODAY’S WORKOUT",
+                text = if (today.isRestDay) "NEXT WORKOUT" else "TODAY’S WORKOUT",
                 color = Primary,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -429,7 +456,7 @@ private fun WorkoutCard() {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Chest, Shoulder, Triceps",
+                text = today.title,
                 color = Color.White,
                 fontSize = 18.sp,
                 lineHeight = 18.sp,
@@ -439,7 +466,7 @@ private fun WorkoutCard() {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "35 min  •  12 exercises  •  48 Set",
+                text = "$durationMin min  •  ${today.exerciseCount} exercises  •  ${today.totalSets} Set",
                 color = Color.White,
                 fontSize = 12.sp,
                 lineHeight = 16.sp
@@ -452,7 +479,7 @@ private fun WorkoutCard() {
                     .background(
                         Brush.horizontalGradient(listOf(Primary, Color(0xFF00D4FF)))
                     )
-                    .clickable { }
+                    .clickable { onStart() }
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -469,7 +496,7 @@ private fun WorkoutCard() {
 }
 
 @Composable
-private fun NutritionCard() {
+private fun NutritionCard(plan: NutritionPlan, completedMeals: Set<String>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -494,24 +521,50 @@ private fun NutritionCard() {
             )
             OutlineActionButton(text = "Calculate  ›")
         }
+        // Consumed amounts follow the completed meals' share of the goal.
+        val mealKcal = mealCalories(plan.calorieGoal)
+        val consumedKcal = completedMeals.sumOf { mealKcal[it] ?: 0 }
+        val consumedFraction = if (plan.calorieGoal > 0) {
+            consumedKcal.toFloat() / plan.calorieGoal
+        } else {
+            0f
+        }
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            KcalRing()
+            KcalRing(
+                kcalLeft = (plan.calorieGoal - consumedKcal).coerceAtLeast(0),
+                fraction = consumedFraction
+            )
             Spacer(Modifier.width(20.dp))
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(13.dp)
             ) {
-                MacroRow("Protein", "25 / 140 g", Color(0xFF00E5FF))
-                MacroRow("Carbs", "53 / 225 g", Color(0xFFC084FC))
-                MacroRow("Fat", "12 / 60 g", Color(0xFFFFB547))
+                MacroRow(
+                    "Protein",
+                    "${(plan.proteinG * consumedFraction).toInt()} / ${plan.proteinG} g",
+                    Color(0xFF00E5FF),
+                    consumedFraction
+                )
+                MacroRow(
+                    "Carbs",
+                    "${(plan.carbsG * consumedFraction).toInt()} / ${plan.carbsG} g",
+                    Color(0xFFC084FC),
+                    consumedFraction
+                )
+                MacroRow(
+                    "Fat",
+                    "${(plan.fatG * consumedFraction).toInt()} / ${plan.fatG} g",
+                    Color(0xFFFFB547),
+                    consumedFraction
+                )
             }
         }
     }
 }
 
 @Composable
-private fun KcalRing() {
+private fun KcalRing(kcalLeft: Int, fraction: Float) {
     Box(modifier = Modifier.size(106.dp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val stroke = 8.dp.toPx()
@@ -529,7 +582,7 @@ private fun KcalRing() {
             drawArc(
                 color = Primary,
                 startAngle = -90f,
-                sweepAngle = 72f,
+                sweepAngle = 360f * fraction.coerceIn(0f, 1f),
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = arcSize,
@@ -538,7 +591,7 @@ private fun KcalRing() {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "1,580",
+                text = String.format(Locale.US, "%,d", kcalLeft),
                 color = Color.White,
                 fontSize = 20.sp,
                 lineHeight = 32.sp,
@@ -556,7 +609,7 @@ private fun KcalRing() {
 }
 
 @Composable
-private fun MacroRow(label: String, value: String, color: Color) {
+private fun MacroRow(label: String, value: String, color: Color, fraction: Float) {
     Column {
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(
@@ -583,10 +636,9 @@ private fun MacroRow(label: String, value: String, color: Color) {
                 .clip(RoundedCornerShape(3.dp))
                 .background(ProgressTrack)
         ) {
-            // Completed width is 33dp for every macro in the Figma frame.
             Box(
                 modifier = Modifier
-                    .width(33.dp)
+                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .background(color)
@@ -620,7 +672,7 @@ private data class Meal(
     val mealType: String,
     val time: String,
     val name: String,
-    val kcal: String,
+    val kcal: Int,
     val done: Boolean,
     val image: String
 )
@@ -684,7 +736,7 @@ private fun MealCard(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = meal.kcal,
+                text = "${meal.kcal} kcal",
                 color = TextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 16.sp
@@ -1014,28 +1066,98 @@ private fun downloadAndInstall(
 }
 
 // ---------------------------------------------------------------------------
-// Goal badge, Goal Progress section and Goal Details dialog.
+// Goal badge and Goal Progress section (real weight-log progress).
 // ---------------------------------------------------------------------------
 
-private data class Goal(
-    val name: String,
-    val emoji: String,
-    val progressTitle: String,
-    val progressDetail: String,
+private data class Goal(val name: String, val emoji: String)
+
+private val Goals = listOf(
+    Goal("Weight Loss", "🎯"),
+    Goal("Muscle Gain", "💪"),
+    Goal("Weight Gain", "⚖️"),
+    Goal("Stay Fit", "🏃"),
+    Goal("Flexibility", "🧘"),
+    Goal("Maintain Weight", "⚡")
+)
+
+private data class GoalProgress(
+    val title: String,
+    val detail: String,
     val fraction: Float
 )
 
-private val Goals = listOf(
-    Goal("Weight Loss", "🎯", "82 kg → 75 kg", "3 kg lost", 3f / 7f),
-    Goal("Muscle Gain", "💪", "Strength Progress", "Personal Records", 0.6f),
-    Goal("Weight Gain", "⚖️", "55 kg → 65 kg", "2 kg gained", 0.2f),
-    Goal("Stay Fit", "🏃", "Weekly Workouts", "4/5 completed", 0.8f),
-    Goal("Flexibility", "🧘", "Mobility Progress", "Sessions Completed", 0.5f),
-    Goal("Maintain Weight", "⚡", "Current Weight", "Target Range", 0.9f)
-)
+/** Real goal progress from the weight log's first entry to the target. */
+@Composable
+private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress {
+    val context = LocalContext.current
+    return remember(goal, profile) {
+        val startKg = loadWeightLog(context).firstOrNull()?.kg ?: profile.weightKg
+        val currentKg = profile.weightKg
+        val targetKg = profile.targetKg
+        when (goal.name) {
+            "Weight Loss" -> {
+                val lost = startKg - currentKg
+                val total = startKg - targetKg
+                GoalProgress(
+                    title = "$currentKg kg → $targetKg kg",
+                    detail = when {
+                        lost > 0 -> "$lost kg lost"
+                        lost < 0 -> "${-lost} kg gained"
+                        else -> "Just started"
+                    },
+                    fraction = when {
+                        total > 0 -> lost.toFloat() / total
+                        currentKg <= targetKg -> 1f
+                        else -> 0f
+                    }.coerceIn(0f, 1f)
+                )
+            }
+            "Weight Gain", "Muscle Gain" -> {
+                val gained = currentKg - startKg
+                val total = targetKg - startKg
+                GoalProgress(
+                    title = "$currentKg kg → $targetKg kg",
+                    detail = when {
+                        gained > 0 -> "$gained kg gained"
+                        gained < 0 -> "${-gained} kg lost"
+                        else -> "Just started"
+                    },
+                    fraction = when {
+                        total > 0 -> gained.toFloat() / total
+                        currentKg >= targetKg -> 1f
+                        else -> 0f
+                    }.coerceIn(0f, 1f)
+                )
+            }
+            "Stay Fit", "Flexibility" -> {
+                val completions = loadWorkoutCompletions(context)
+                val week = currentWeekDays()
+                val done = week.count { it in completions }
+                GoalProgress(
+                    title = "Weekly Workouts",
+                    detail = "$done/${profile.frequency} completed",
+                    fraction = if (profile.frequency > 0) {
+                        done.toFloat() / profile.frequency
+                    } else {
+                        0f
+                    }.coerceIn(0f, 1f)
+                )
+            }
+            else -> { // Maintain Weight: full inside a ±2 kg range of target
+                val diff = kotlin.math.abs(currentKg - targetKg)
+                GoalProgress(
+                    title = "Current $currentKg kg",
+                    detail = "Target ${targetKg - 2}–${targetKg + 2} kg",
+                    fraction = (1f - (diff - 2).coerceAtLeast(0) / 10f).coerceIn(0f, 1f)
+                )
+            }
+        }
+    }
+}
 
 @Composable
-private fun GoalProgressCard(goal: Goal) {
+private fun GoalProgressCard(goal: Goal, profile: UserProfile) {
+    val progress = rememberGoalProgress(goal, profile)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1068,14 +1190,14 @@ private fun GoalProgressCard(goal: Goal) {
         Spacer(Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = goal.progressTitle,
+                text = progress.title,
                 color = Color.White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = goal.progressDetail,
+                text = progress.detail,
                 color = TextSecondary,
                 fontSize = 12.sp
             )
@@ -1090,7 +1212,7 @@ private fun GoalProgressCard(goal: Goal) {
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(goal.fraction)
+                    .fillMaxWidth(progress.fraction)
                     .height(8.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(
@@ -1100,81 +1222,9 @@ private fun GoalProgressCard(goal: Goal) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "${(goal.fraction * 100).toInt()}% of goal",
+            text = "${(progress.fraction * 100).toInt()}% of goal",
             color = TextSecondary,
             fontSize = 12.sp
         )
     }
-}
-
-@Composable
-private fun GoalDetailsDialog(
-    selectedGoal: Goal,
-    onGoalSelected: (Goal) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Surface02,
-        title = {
-            Text(
-                text = "Goal Details",
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
-            Column {
-                Text(
-                    text = "${selectedGoal.emoji} ${selectedGoal.name}",
-                    color = Primary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${selectedGoal.progressTitle} · ${selectedGoal.progressDetail}",
-                    color = TextSecondary,
-                    fontSize = 13.sp
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = "Change goal",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(8.dp))
-                Goals.forEach { goal ->
-                    val selected = goal == selectedGoal
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) PrimarySoft else Surface01)
-                            .border(
-                                1.dp,
-                                if (selected) PrimaryPressed else Surface03,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onGoalSelected(goal) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = "${goal.emoji}  ${goal.name}",
-                            color = if (selected) Primary else Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = "Done", color = Primary, fontWeight = FontWeight.Bold)
-            }
-        }
-    )
 }

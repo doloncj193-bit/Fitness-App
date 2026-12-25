@@ -78,6 +78,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -194,15 +195,20 @@ private fun pHeightText(data: PData, settings: PSettings): String =
 private fun pWeightText(kg: Int, settings: PSettings): String =
     if (settings.weightUnit == "lbs") "${pLbs(kg)} lbs" else "$kg kg"
 
-private fun pCalorieGoal(data: PData): Int {
-    val base = when (data.goal) {
-        "Lose weight" -> 1800
-        "Gain weight" -> 2600
-        "Maintain weight" -> 2100
-        else -> 2200
-    }
-    return base + (data.weightKg - 72) * 10
-}
+private fun pCalorieGoal(data: PData): Int = computeNutrition(
+    UserProfile(
+        gender = data.gender,
+        dob = data.dob,
+        heightCm = data.heightCm,
+        weightKg = data.weightKg,
+        goal = data.goal,
+        targetKg = data.targetKg,
+        level = data.level,
+        frequency = data.frequency,
+        durationMin = data.durationMin,
+        mealPlan = data.mealPlan
+    )
+).calorieGoal
 
 /**
  * Profile tab flow: main profile, account/preference sub-screens, settings
@@ -376,7 +382,10 @@ fun ProfileFlow(
             initialKg = data.weightKg,
             initialUnit = settings.weightUnit,
             onBack = { pop() },
-            onDone = { saveAndPop { e -> e.putInt("weight_kg", it) } }
+            onDone = { kg ->
+                appendWeightEntry(context, kg)
+                saveAndPop { e -> e.putInt("weight_kg", kg) }
+            }
         )
         PRoute.EditGoal -> PEditOptionsScreen(
             title = "Fitness goal",
@@ -871,6 +880,7 @@ private fun PProfileMain(
     onOpen: (PRoute) -> Unit,
     onLogoutClick: () -> Unit
 ) {
+    val context = LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -979,7 +989,10 @@ private fun PProfileMain(
                 )
                 PStatDivider()
                 PStat(
-                    value = "7 days",
+                    value = run {
+                        val streak = workoutStreak(loadWorkoutCompletions(context))
+                        if (streak == 1) "1 day" else "$streak days"
+                    },
                     label = "Streak",
                     modifier = Modifier.weight(1f)
                 )
@@ -1022,15 +1035,17 @@ private fun PProfileMain(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "2 of ${data.frequency} workouts completed",
+                text = "${currentWeekDays().count { it in loadWorkoutCompletions(context) }} of ${data.frequency} workouts completed",
                 color = PTextSecondary,
                 fontSize = 14.sp,
                 lineHeight = 20.sp
             )
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                listOf("M", "T", "W", "T", "F", "S", "S").forEachIndexed { index, day ->
-                    val done = index < 2
+                val completions = loadWorkoutCompletions(context)
+                currentWeekDays().forEachIndexed { index, date ->
+                    val day = listOf("M", "T", "W", "T", "F", "S", "S")[index]
+                    val done = date in completions
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -1346,6 +1361,16 @@ private fun PMealPrefsScreen(
 
 @Composable
 private fun PProgressScreen(data: PData, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val weightLog = remember { loadWeightLog(context) }
+    val completions = remember { loadWorkoutCompletions(context) }
+    val weekDays = currentWeekDays()
+    val weekWorkouts = weekDays.count { it in completions }
+    val weekMinutes = weekDays.sumOf { completions[it] ?: 0 }
+    val weekNutritionDays = weekDays.count { it in loadMealLogDates(context) }
+    val streak = workoutStreak(completions)
+    val weightDelta = (weightLog.lastOrNull()?.kg ?: data.weightKg) -
+        (weightLog.firstOrNull()?.kg ?: data.weightKg)
     PSubScreen(title = "My progress", onBack = onBack) {
         Spacer(Modifier.height(26.dp))
         PCard {
@@ -1361,7 +1386,11 @@ private fun PProgressScreen(data: PData, onBack: () -> Unit) {
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Last 4 weeks",
+                            text = weightLog.firstOrNull()?.let {
+                                "Since " + it.date.format(
+                                    DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+                                )
+                            } ?: "Last 4 weeks",
                             color = PTextSecondary,
                             fontSize = 13.sp,
                             lineHeight = 19.sp
@@ -1376,7 +1405,11 @@ private fun PProgressScreen(data: PData, onBack: () -> Unit) {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "+1.4 kg",
+                            text = when {
+                                weightDelta > 0 -> "+$weightDelta kg"
+                                weightDelta < 0 -> "$weightDelta kg"
+                                else -> "0 kg"
+                            },
                             color = PPrimary,
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
@@ -1385,17 +1418,17 @@ private fun PProgressScreen(data: PData, onBack: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(18.dp))
-                PWeightChart(currentKg = data.weightKg)
+                PWeightChart(entries = weightLog)
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    listOf("Dec 3", "Dec 10", "Dec 17", "Dec 24").forEachIndexed { i, label ->
+                    pChartLabels(weightLog).forEachIndexed { i, label ->
                         Text(
                             text = label,
                             color = PTextSecondary,
                             fontSize = 12.sp,
                             textAlign = when (i) {
                                 0 -> TextAlign.Start
-                                3 -> TextAlign.End
+                                pChartLabels(weightLog).lastIndex -> TextAlign.End
                                 else -> TextAlign.Center
                             },
                             modifier = Modifier.weight(1f)
@@ -1416,16 +1449,20 @@ private fun PProgressScreen(data: PData, onBack: () -> Unit) {
         PCard {
             PProgressRow(
                 title = "Workouts",
-                value = "2 of ${data.frequency}",
-                detail = "75 minutes",
-                fraction = if (data.frequency > 0) 2f / data.frequency else 0f
+                value = "$weekWorkouts of ${data.frequency}",
+                detail = "$weekMinutes minutes",
+                fraction = if (data.frequency > 0) {
+                    weekWorkouts.toFloat() / data.frequency
+                } else {
+                    0f
+                }
             )
             PDivider(startInset = 16)
             PProgressRow(
                 title = "Nutrition",
-                value = "5 of 7",
+                value = "$weekNutritionDays of 7",
                 detail = "days logged",
-                fraction = 5f / 7f
+                fraction = weekNutritionDays / 7f
             )
         }
         Spacer(Modifier.height(22.dp))
@@ -1440,25 +1477,52 @@ private fun PProgressScreen(data: PData, onBack: () -> Unit) {
         PCard {
             PAchievementRow(
                 icon = Icons.Filled.Whatshot,
-                title = "7-day streak",
-                subtitle = "Logged meals for a full week"
+                title = if (streak > 0) "$streak-day streak" else "Start a streak",
+                subtitle = if (streak > 0) {
+                    "Worked out $streak day${if (streak == 1) "" else "s"} in a row"
+                } else {
+                    "Finish a workout to start your streak"
+                }
             )
             PDivider()
             PAchievementRow(
                 icon = Icons.Filled.EmojiEvents,
                 title = "First 10 workouts",
-                subtitle = "Completed 10 training sessions"
+                subtitle = if (completions.size >= 10) {
+                    "Completed 10 training sessions"
+                } else {
+                    "${completions.size} of 10 sessions completed"
+                }
             )
         }
     }
 }
 
+private fun pChartLabels(entries: List<WeightEntry>): List<String> {
+    if (entries.isEmpty()) return listOf("", "", "", "")
+    val formatter = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
+    val picked = if (entries.size <= 4) {
+        entries
+    } else {
+        listOf(
+            entries.first(),
+            entries[entries.size / 3],
+            entries[entries.size * 2 / 3],
+            entries.last()
+        )
+    }
+    return picked.map { it.date.format(formatter) }
+}
+
 @Composable
-private fun PWeightChart(currentKg: Int) {
-    // Last 4 weeks ending at the current weight, +1.4 kg overall.
-    val values = listOf(
-        currentKg - 1.4f, currentKg - 0.9f, currentKg - 0.5f, currentKg.toFloat()
-    )
+private fun PWeightChart(entries: List<WeightEntry>) {
+    // Real logged weights; a single entry draws as a flat line.
+    val values = if (entries.size >= 2) {
+        entries.map { it.kg.toFloat() }
+    } else {
+        val kg = entries.firstOrNull()?.kg?.toFloat() ?: 0f
+        listOf(kg, kg)
+    }
     Canvas(
         modifier = Modifier
             .fillMaxWidth()

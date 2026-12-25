@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import java.time.LocalDate
 
 // Private design tokens (dark theme, matching Home / Onboarding).
 private val WBg = Color(0xFF050C10)
@@ -151,6 +152,54 @@ private val WSuggestedPlan: List<WSuggestedDay> = listOf(
     )
 )
 
+/** Today's suggested workout, for the Home card. */
+data class TodayWorkout(
+    val dayIndex: Int,
+    val title: String,
+    val exerciseCount: Int,
+    val totalSets: Int,
+    val isRestDay: Boolean
+)
+
+// Training weekdays (Mon=1..Sun=7) for each weekly frequency.
+private fun wTrainingWeekdays(frequency: Int): Set<Int> = when (frequency) {
+    in 0..1 -> setOf(1)
+    2 -> setOf(1, 4)
+    3 -> setOf(1, 3, 5)
+    4 -> setOf(1, 2, 4, 5)
+    5 -> setOf(1, 2, 3, 4, 5)
+    6 -> setOf(1, 2, 3, 4, 5, 6)
+    else -> setOf(1, 2, 3, 4, 5, 6, 7)
+}
+
+/**
+ * Rotates Push/Pull/Legs across the user's training days: the plan day is
+ * the training-day ordinal (counted across weeks) modulo 3. On a rest day
+ * it returns the next training day's workout with isRestDay = true.
+ */
+fun todaysSuggestedWorkout(frequency: Int, today: LocalDate = LocalDate.now()): TodayWorkout {
+    val trainingDays = wTrainingWeekdays(frequency)
+    var date = today
+    var isRestDay = false
+    while (date.dayOfWeek.value !in trainingDays) {
+        isRestDay = true
+        date = date.plusDays(1)
+    }
+    val monday = date.minusDays((date.dayOfWeek.value - 1).toLong())
+    val ordinalInWeek = trainingDays.count { it < date.dayOfWeek.value }
+    val ordinal = (monday.toEpochDay() / 7) * trainingDays.size + ordinalInWeek
+    val dayIndex = ((ordinal % WSuggestedPlan.size) + WSuggestedPlan.size).toInt() %
+        WSuggestedPlan.size
+    val plan = WSuggestedPlan[dayIndex]
+    return TodayWorkout(
+        dayIndex = dayIndex,
+        title = plan.exercises.map { it.group }.distinct().joinToString(", "),
+        exerciseCount = plan.exercises.size,
+        totalSets = plan.exercises.sumOf { it.sets },
+        isRestDay = isRestDay
+    )
+}
+
 private val WEquipment: Map<String, String> = mapOf(
     "Incline Chest Press" to "Dumbbells  •  Incline bench",
     "Decline Chest Press" to "Dumbbells  •  Decline bench",
@@ -220,7 +269,10 @@ private fun wSaveCustomPlan(context: Context, plan: List<List<WExercise>>, activ
 }
 
 private fun wClearCustomPlan(context: Context) {
-    context.getSharedPreferences("workout", Context.MODE_PRIVATE).edit().clear().apply()
+    context.getSharedPreferences("workout", Context.MODE_PRIVATE).edit()
+        .remove("exists").remove("active")
+        .remove("day1").remove("day2").remove("day3")
+        .apply()
 }
 
 private fun wLoadActive(context: Context): Boolean =
@@ -601,10 +653,15 @@ private enum class WScreen { Root, Builder, Session, Summary }
  * session summary. Custom plan persists in SharedPreferences "workout".
  */
 @Composable
-fun WorkoutFlow() {
+fun WorkoutFlow(
+    initialSessionDay: Int? = null,
+    onInitialSessionConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
 
-    var screen by remember { mutableStateOf(WScreen.Root) }
+    var screen by remember {
+        mutableStateOf(if (initialSessionDay != null) WScreen.Session else WScreen.Root)
+    }
     var rootTab by remember { mutableIntStateOf(0) } // 0 = Suggested, 1 = My Plan
     var suggestedDay by remember { mutableIntStateOf(0) }
     var myDay by remember { mutableIntStateOf(0) }
@@ -624,9 +681,20 @@ fun WorkoutFlow() {
 
     // Session state (in-memory only).
     var sessionLabel by remember { mutableStateOf("SUGGESTED PLAN") }
-    var sessionRoutine by remember { mutableStateOf("") }
-    var sessionDay by remember { mutableIntStateOf(0) }
-    var sessionExercises by remember { mutableStateOf<List<WExercise>>(emptyList()) }
+    var sessionRoutine by remember {
+        mutableStateOf(
+            initialSessionDay?.let { WSuggestedPlan[it].routine } ?: ""
+        )
+    }
+    var sessionDay by remember { mutableIntStateOf(initialSessionDay ?: 0) }
+    var sessionExercises by remember {
+        mutableStateOf(
+            initialSessionDay?.let { WSuggestedPlan[it].exercises } ?: emptyList()
+        )
+    }
+    androidx.compose.runtime.LaunchedEffect(initialSessionDay) {
+        if (initialSessionDay != null) onInitialSessionConsumed()
+    }
     var checkedExercises by remember { mutableStateOf<Set<String>>(emptySet()) }
     var checkedCardio by remember { mutableStateOf<Set<String>>(emptySet()) }
     var previewExercise by remember { mutableStateOf<WExercise?>(null) }
@@ -819,7 +887,13 @@ fun WorkoutFlow() {
                         if (name in checkedCardio) checkedCardio - name else checkedCardio + name
                 },
                 onExerciseTap = { previewExercise = it },
-                onFinish = { screen = WScreen.Summary }
+                onFinish = {
+                    recordWorkoutCompletion(
+                        context,
+                        loadUserProfile(context).durationMin
+                    )
+                    screen = WScreen.Summary
+                }
             )
 
             WScreen.Summary -> WSummaryScreen(

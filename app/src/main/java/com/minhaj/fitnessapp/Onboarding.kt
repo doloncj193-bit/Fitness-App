@@ -143,6 +143,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
             .putString("meal_plan", answers.mealPlan)
             .putString("allergies", answers.allergies.joinToString(", "))
             .apply()
+        appendWeightEntry(context, answers.weightKg)
         onFinished()
     }
 
