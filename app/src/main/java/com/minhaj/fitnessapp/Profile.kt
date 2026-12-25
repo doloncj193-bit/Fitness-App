@@ -184,13 +184,15 @@ private fun pHomeGoal(goal: String): String = when (goal) {
     else -> "Muscle Gain"
 }
 
-private fun pFtText(heightCm: Int): String =
-    String.format(Locale.US, "%.2f", heightCm / 30.48)
+private fun pFtText(heightCm: Int): String {
+    val totalInches = (heightCm / 2.54).roundToInt()
+    return "${totalInches / 12}' ${totalInches % 12}\""
+}
 
 private fun pLbs(kg: Int): Int = (kg * 2.20462).roundToInt()
 
 private fun pHeightText(data: PData, settings: PSettings): String =
-    if (settings.heightUnit == "ft") "${pFtText(data.heightCm)} ft" else "${data.heightCm} cm"
+    if (settings.heightUnit == "ft") pFtText(data.heightCm) else "${data.heightCm} cm"
 
 private fun pWeightText(kg: Int, settings: PSettings): String =
     if (settings.weightUnit == "lbs") "${pLbs(kg)} lbs" else "$kg kg"
@@ -2524,16 +2526,16 @@ private fun PEditHeightScreen(
             valueText = if (unit == "cm") {
                 "${cm.roundToInt()}"
             } else {
-                String.format(Locale.US, "%.2f", cm / 30.48)
+                pFtText(cm.roundToInt())
             },
-            unit = unit,
+            unit = if (unit == "cm") "cm" else "",
             units = listOf("cm", "ft"),
             onUnitChange = { unit = it },
             sliderValue = cm.toFloat(),
             sliderRange = 120f..220f,
-            stepLabel = if (unit == "cm") "±1" else "±0.01",
+            stepLabel = if (unit == "cm") "±1" else "±1\"",
             onStep = { dir ->
-                val step = if (unit == "cm") 1.0 else 0.3048
+                val step = if (unit == "cm") 1.0 else 2.54
                 cm = (cm + dir * step).coerceIn(120.0, 220.0)
             },
             onSliderChange = { cm = it.toDouble() }

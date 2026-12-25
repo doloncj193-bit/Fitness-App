@@ -348,7 +348,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
                         val inches = (totalInches - feet * 12).roundToInt()
                         "$feet′ $inches″"
                     },
-                    unit = answers.heightUnit,
+                    unit = if (answers.heightUnit == "cm") "cm" else "",
                     units = listOf("cm", "ft"),
                     onUnitChange = { answers.heightUnit = it },
                     sliderValue = answers.heightCm.toFloat(),
