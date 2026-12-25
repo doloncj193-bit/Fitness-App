@@ -255,6 +255,7 @@ fun ProfileFlow(
     fun saveAndPop(block: (SharedPreferences.Editor) -> Unit) {
         prefs.edit().apply(block).apply()
         data.load(prefs)
+        SupabaseSync.pushAll(context)
         onDataChanged()
         pop()
     }

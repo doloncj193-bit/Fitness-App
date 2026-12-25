@@ -133,13 +133,21 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     var showSignedOut by remember { mutableStateOf(false) }
+                    // Best-effort Supabase sync retry on every launch.
+                    LaunchedEffect(Unit) {
+                        SupabaseSync.syncOnLaunch(this@MainActivity)
+                    }
                     Box(modifier = Modifier.fillMaxSize()) {
                         when {
                             showSignedOut -> SignedOutScreen(
                                 onLogin = { showSignedOut = false }
                             )
                             !loggedIn -> AuthFlow(
-                                onAuthenticated = { loggedIn = true }
+                                onAuthenticated = {
+                                    loggedIn = true
+                                    onboardingDone =
+                                        isOnboardingCompleted(this@MainActivity)
+                                }
                             )
                             !onboardingDone -> OnboardingFlow(
                                 onFinished = { onboardingDone = true }

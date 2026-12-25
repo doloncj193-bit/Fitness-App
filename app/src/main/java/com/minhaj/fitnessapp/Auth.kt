@@ -30,7 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,37 +89,36 @@ fun isLoggedIn(context: Context): Boolean =
         .getBoolean("logged_in", false)
 
 fun logOut(context: Context) {
-    context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE).edit()
-        .putBoolean("logged_in", false)
-        .apply()
+    SupabaseSync.logout(context)
 }
 
 private enum class AuthMode { Login, SignUp }
 
-/** Digits without a leading trunk 0, e.g. 01712345678 -> 1712345678. */
-private fun normalizedPhone(digits: String): String =
-    if (digits.startsWith("0")) digits.drop(1) else digits
-
-/** Groups digits as 1712 345 678 (or 0171 234 5678 while typing with a 0). */
-private fun formatPhone(digits: String): String = when {
-    digits.length <= 4 -> digits
-    digits.length <= 7 -> digits.substring(0, 4) + " " + digits.substring(4)
-    else -> digits.substring(0, 4) + " " + digits.substring(4, 7) + " " + digits.substring(7)
-}
 
 @Composable
 fun AuthFlow(onAuthenticated: () -> Unit) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(AuthMode.Login) }
     var verifying by remember { mutableStateOf(false) }
-    var phoneDigits by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    fun authenticate(phone: String) {
-        context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("logged_in", true)
-            .putString("phone", phone)
-            .apply()
-        onAuthenticated()
+    fun sendCode() {
+        if (sending) return
+        sending = true
+        error = null
+        SupabaseSync.sendEmailOtp(
+            email = email.trim(),
+            createUser = mode == AuthMode.SignUp
+        ) { success, message ->
+            sending = false
+            if (success) {
+                verifying = true
+            } else {
+                error = message
+            }
+        }
     }
 
     fun back() {
@@ -136,39 +135,51 @@ fun AuthFlow(onAuthenticated: () -> Unit) {
     if (verifying) {
         VerifyScreen(
             mode = mode,
-            phoneDigits = phoneDigits,
+            email = email.trim(),
             onBack = { back() },
-            onChangeNumber = { verifying = false },
-            onVerified = { authenticate("+880" + normalizedPhone(phoneDigits)) }
+            onChangeEmail = { verifying = false },
+            onVerified = onAuthenticated
         )
     } else {
         EntryScreen(
             mode = mode,
-            phoneDigits = phoneDigits,
-            onPhoneChange = { phoneDigits = it },
+            email = email,
+            sending = sending,
+            error = error,
+            onEmailChange = { email = it; error = null },
             onBack = { back() },
             onToggleMode = {
                 mode = if (mode == AuthMode.Login) AuthMode.SignUp else AuthMode.Login
+                error = null
             },
-            onGoogle = { authenticate("") },
-            onSendCode = { verifying = true }
+            onGoogle = { error = "Google login coming soon. Use your email for now." },
+            onSendCode = { sendCode() }
         )
     }
+}
+
+private fun isValidEmail(email: String): Boolean {
+    val trimmed = email.trim()
+    val at = trimmed.indexOf('@')
+    return at > 0 && trimmed.indexOf('.', at) > at + 1 &&
+        !trimmed.contains(' ') && trimmed.length >= 6
 }
 
 @Composable
 private fun EntryScreen(
     mode: AuthMode,
-    phoneDigits: String,
-    onPhoneChange: (String) -> Unit,
+    email: String,
+    sending: Boolean,
+    error: String?,
+    onEmailChange: (String) -> Unit,
     onBack: () -> Unit,
     onToggleMode: () -> Unit,
     onGoogle: () -> Unit,
     onSendCode: () -> Unit
 ) {
     val isLogin = mode == AuthMode.Login
-    val canSend = phoneDigits.length >= 10
-    var phoneFocused by remember { mutableStateOf(false) }
+    val canSend = isValidEmail(email) && !sending
+    var emailFocused by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -249,7 +260,7 @@ private fun EntryScreen(
                 Spacer(Modifier.height(36.dp))
 
                 Text(
-                    text = "Phone number",
+                    text = "Email address",
                     color = Color.White,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
@@ -257,7 +268,7 @@ private fun EntryScreen(
                 )
                 Spacer(Modifier.height(10.dp))
 
-                // Phone number input with +880 prefix
+                // Email input
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -266,32 +277,15 @@ private fun EntryScreen(
                         .background(ASurface01)
                         .border(
                             1.dp,
-                            if (phoneFocused) APrimary else ABorder,
+                            if (emailFocused) APrimary else ABorder,
                             RoundedCornerShape(14.dp)
                         )
                         .padding(start = 17.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "+880",
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(Modifier.width(19.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(26.dp)
-                            .background(ABorder)
-                    )
-                    Spacer(Modifier.width(18.dp))
                     BasicTextField(
-                        value = formatPhone(phoneDigits),
-                        onValueChange = { value ->
-                            onPhoneChange(value.filter { it.isDigit() }.take(11))
-                        },
+                        value = email,
+                        onValueChange = { value -> onEmailChange(value.trim()) },
                         singleLine = true,
                         textStyle = TextStyle(
                             color = Color.White,
@@ -300,7 +294,7 @@ private fun EntryScreen(
                         ),
                         cursorBrush = SolidColor(APrimary),
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
+                            keyboardType = KeyboardType.Email,
                             imeAction = ImeAction.Done
                         ),
                         keyboardActions = KeyboardActions(
@@ -308,13 +302,13 @@ private fun EntryScreen(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .onFocusChanged { phoneFocused = it.isFocused }
-                            .semantics { contentDescription = "Phone number" },
+                            .onFocusChanged { emailFocused = it.isFocused }
+                            .semantics { contentDescription = "Email address" },
                         decorationBox = { innerTextField ->
                             Box(contentAlignment = Alignment.CenterStart) {
-                                if (phoneDigits.isEmpty()) {
+                                if (email.isEmpty()) {
                                     Text(
-                                        text = "1XXX XXX XXX",
+                                        text = "you@example.com",
                                         color = ATextSecondary,
                                         fontSize = 16.sp,
                                         lineHeight = 22.sp
@@ -328,15 +322,15 @@ private fun EntryScreen(
 
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "We’ll send a 6-digit code by SMS.",
-                    color = ATextSecondary,
+                    text = error ?: "We’ll send a 6-digit code to your email.",
+                    color = if (error != null) Color(0xFFFF6B6B) else ATextSecondary,
                     fontSize = 14.sp,
                     lineHeight = 21.sp
                 )
 
                 Spacer(Modifier.height(35.dp))
                 AuthPrimaryButton(
-                    text = "Send code",
+                    text = if (sending) "Sending code…" else "Send code",
                     enabled = canSend,
                     onClick = onSendCode
                 )
@@ -377,16 +371,53 @@ private fun EntryScreen(
 @Composable
 private fun VerifyScreen(
     mode: AuthMode,
-    phoneDigits: String,
+    email: String,
     onBack: () -> Unit,
-    onChangeNumber: () -> Unit,
+    onChangeEmail: () -> Unit,
     onVerified: () -> Unit
 ) {
+    val context = LocalContext.current
     val isLogin = mode == AuthMode.Login
     var otp by remember { mutableStateOf("") }
-    var resendCountdown by remember { mutableIntStateOf(0) }
-    var codeSent by remember { mutableStateOf(false) }
+    var resendCountdown by remember { mutableIntStateOf(30) }
+    var codeSent by remember { mutableStateOf(true) }
+    var verifying by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     val otpFocus = remember { FocusRequester() }
+
+    fun verify() {
+        if (verifying || otp.length != 6) return
+        verifying = true
+        error = null
+        SupabaseSync.verifyEmailOtp(context, email, otp) { success, message ->
+            verifying = false
+            if (success) {
+                onVerified()
+            } else {
+                error = message
+                otp = ""
+                otpFocus.requestFocus()
+            }
+        }
+    }
+
+    fun resend() {
+        if (resendCountdown > 0 || verifying) return
+        error = null
+        SupabaseSync.sendEmailOtp(
+            email = email,
+            createUser = mode == AuthMode.SignUp
+        ) { success, message ->
+            if (success) {
+                otp = ""
+                codeSent = true
+                resendCountdown = 30
+                otpFocus.requestFocus()
+            } else {
+                error = message
+            }
+        }
+    }
 
     LaunchedEffect(Unit) { otpFocus.requestFocus() }
 
@@ -407,8 +438,8 @@ private fun VerifyScreen(
             .verticalScroll(rememberScrollState())
     ) {
         AuthHeader(
-            icon = Icons.Filled.Smartphone,
-            title = "Verify your number",
+            icon = Icons.Filled.Email,
+            title = "Verify your email",
             subtitle = "Enter the 6-digit code sent to",
             onBack = onBack
         )
@@ -419,7 +450,7 @@ private fun VerifyScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "+880 " + formatPhone(normalizedPhone(phoneDigits)),
+                    text = email,
                     color = Color.White,
                     fontSize = 16.sp,
                     lineHeight = 23.sp,
@@ -427,14 +458,14 @@ private fun VerifyScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "Change number",
+                    text = "Change email",
                     color = APrimary,
                     fontSize = 14.sp,
                     lineHeight = 22.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { onChangeNumber() }
+                        .clickable { onChangeEmail() }
                         .padding(horizontal = 4.dp, vertical = 10.dp)
                 )
             }
@@ -496,7 +527,7 @@ private fun VerifyScreen(
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = { if (otp.length == 6) onVerified() }
+                        onDone = { verify() }
                     ),
                     modifier = Modifier
                         .fillMaxSize()
@@ -506,11 +537,25 @@ private fun VerifyScreen(
                 )
             }
 
+            if (error != null) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = error ?: "",
+                    color = Color(0xFFFF6B6B),
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp
+                )
+            }
+
             Spacer(Modifier.height(40.dp))
             AuthPrimaryButton(
-                text = if (isLogin) "Verify and log in" else "Verify and sign up",
-                enabled = otp.length == 6,
-                onClick = onVerified
+                text = when {
+                    verifying -> "Verifying…"
+                    isLogin -> "Verify and log in"
+                    else -> "Verify and sign up"
+                },
+                enabled = otp.length == 6 && !verifying,
+                onClick = { verify() }
             )
 
             Spacer(Modifier.height(20.dp))
@@ -519,11 +564,8 @@ private fun VerifyScreen(
                     .fillMaxWidth()
                     .height(46.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(enabled = resendCountdown == 0) {
-                        otp = ""
-                        codeSent = true
-                        resendCountdown = 30
-                        otpFocus.requestFocus()
+                    .clickable(enabled = resendCountdown == 0 && !verifying) {
+                        resend()
                     },
                 contentAlignment = Alignment.Center
             ) {

@@ -144,6 +144,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
             .putString("allergies", answers.allergies.joinToString(", "))
             .apply()
         appendWeightEntry(context, answers.weightKg)
+        SupabaseSync.pushAll(context)
         onFinished()
     }
 

@@ -266,6 +266,7 @@ private fun wSaveCustomPlan(context: Context, plan: List<List<WExercise>>, activ
     editor.putBoolean("active", active)
     plan.forEachIndexed { index, day -> editor.putString("day${index + 1}", wSerializeDay(day)) }
     editor.apply()
+    SupabaseSync.pushAll(context)
 }
 
 private fun wClearCustomPlan(context: Context) {
@@ -273,6 +274,7 @@ private fun wClearCustomPlan(context: Context) {
         .remove("exists").remove("active")
         .remove("day1").remove("day2").remove("day3")
         .apply()
+    SupabaseSync.pushAll(context)
 }
 
 private fun wLoadActive(context: Context): Boolean =

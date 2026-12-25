@@ -168,6 +168,11 @@ fun saveCompletedMeals(
         editor.putString("meal_log_dates", logged.sorted().joinToString(","))
     }
     editor.apply()
+    // Keep the per-date meal map in step for Supabase sync.
+    val map = SupabaseSync.loadMealLogMap(context).toMutableMap()
+    map[today.toString()] = meals.joinToString(",")
+    SupabaseSync.saveMealLogMap(context, map)
+    SupabaseSync.pushAll(context)
 }
 
 fun loadMealLogDates(context: Context): Set<LocalDate> {
@@ -207,6 +212,7 @@ fun recordWorkoutCompletion(
                 .joinToString(",") { "${it.key}:${it.value}" }
         )
         .apply()
+    SupabaseSync.pushAll(context)
 }
 
 /**
@@ -257,6 +263,10 @@ fun loadWeightLog(context: Context): List<WeightEntry> {
     return seed
 }
 
+fun saveWeightLogEntries(context: Context, entries: List<WeightEntry>) {
+    saveWeightLog(context, entries)
+}
+
 private fun saveWeightLog(context: Context, entries: List<WeightEntry>) {
     context.getSharedPreferences(WEIGHT_PREFS, Context.MODE_PRIVATE).edit()
         .putString("entries", entries.joinToString(",") { "${it.date}:${it.kg}" })
@@ -268,4 +278,5 @@ fun appendWeightEntry(context: Context, kg: Int, today: LocalDate = LocalDate.no
     val entries = loadWeightLog(context)
         .filter { it.date != today } + WeightEntry(today, kg)
     saveWeightLog(context, entries.sortedBy { it.date })
+    SupabaseSync.pushAll(context)
 }
