@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fitness Admin — Super Admin Panel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<!-- Login -->
+<section id="loginView" class="login-wrap hidden">
+  <div class="login-card">
+    <div class="logo-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11"/></svg>
+    </div>
+    <h1 class="gradient-text">Fitness Admin</h1>
+    <p class="muted">Super Admin Panel</p>
+
+    <div id="emailStep">
+      <label for="emailInput">Admin email</label>
+      <input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email">
+      <label for="passwordInput">Password</label>
+      <input id="passwordInput" type="password" placeholder="Your password" autocomplete="current-password">
+      <button id="signInBtn" class="btn-primary btn-block">Sign in</button>
+      <p class="muted small center">Use the same email + password as the app account that is set as admin.</p>
+    </div>
+
+    <p id="loginMsg" class="msg"></p>
+  </div>
+</section>
+
+<!-- Access denied -->
+<section id="deniedView" class="login-wrap hidden">
+  <div class="login-card">
+    <div class="logo-mark danger" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M5.5 5.5l13 13"/></svg>
+    </div>
+    <h1>Access denied</h1>
+    <p class="muted">You are logged in as <span id="deniedEmail"></span>, but this account is not an admin yet.</p>
+    <p class="muted small">Run this once in Supabase SQL Editor, then reload:<br>
+      <code>update public.profiles set is_admin = true where id = '&lt;your user uuid&gt;';</code></p>
+    <button id="deniedSignOutBtn" class="btn-primary btn-block">Sign out</button>
+  </div>
+</section>
+
+<!-- App -->
+<div id="appView" class="layout hidden">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="logo-mark sm" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11"/></svg>
+      </span>
+      <span>Fitness <span class="gradient-text">Admin</span></span>
+    </div>
+    <nav>
+      <button class="nav-item active" data-section="dashboard" data-title="Dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        <span>Dashboard</span></button>
+      <button class="nav-item" data-section="users" data-title="Users">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M17.8 15.4c2 .6 3.3 2.1 3.8 4.6"/></svg>
+        <span>Users</span></button>
+      <button class="nav-item" data-section="exercises" data-title="Exercises">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11"/></svg>
+        <span>Exercises</span></button>
+      <button class="nav-item" data-section="foods" data-title="Foods">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 3v7a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V3M6 3v18M20 15V2a5 5 0 0 0-3 5v6a2 2 0 0 0 2 2h1Zm0 0v7"/></svg>
+        <span>Foods</span></button>
+      <button class="nav-item" data-section="control" data-title="App Control">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>
+        <span>App Control</span></button>
+      <button class="nav-item" data-section="notifications" data-title="Notifications">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9ZM10 20a2.2 2.2 0 0 0 4 0"/></svg>
+        <span>Notifications</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="admin-chip">
+        <span class="avatar">A</span>
+        <div id="adminEmail" class="muted small"></div>
+      </div>
+      <button id="signOutBtn" class="btn-ghost btn-block">Sign out</button>
+    </div>
+  </aside>
+
+  <div class="content">
+    <header class="topbar">
+      <h2 id="pageTitle">Dashboard</h2>
+      <span class="live-pill"><span class="dot"></span>Live</span>
+    </header>
+
+    <main class="main">
+      <!-- Dashboard -->
+      <section id="section-dashboard" class="section">
+        <div class="cards">
+          <div class="stat-card">
+            <span class="stat-icon cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M17.8 15.4c2 .6 3.3 2.1 3.8 4.6"/></svg></span>
+            <div><div class="stat-num" id="statUsers">–</div><div class="muted">Total users</div></div>
+          </div>
+          <div class="stat-card">
+            <span class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+            <div><div class="stat-num" id="statOnboarded">–</div><div class="muted">Onboarding completed</div></div>
+          </div>
+          <div class="stat-card">
+            <span class="stat-icon violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11"/></svg></span>
+            <div><div class="stat-num" id="statWorkouts">–</div><div class="muted">Workouts logged (7 days)</div></div>
+          </div>
+          <div class="stat-card">
+            <span class="stat-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3c1 3-2 4.5-2 7a4 4 0 0 0 8 0c0-1.5-.5-2.5-1.5-4C15 8 14 9 13 9c.5-2 0-4.5-1-6ZM6.5 13.5A6 6 0 1 0 18 18"/></svg></span>
+            <div><div class="stat-num" id="statMeals">–</div><div class="muted">Meals logged (7 days)</div></div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Recent users</h3>
+          <div id="recentUsers" class="muted">Loading…</div>
+        </div>
+      </section>
+
+      <!-- Users -->
+      <section id="section-users" class="section hidden">
+        <div class="toolbar">
+          <input id="userSearch" type="search" placeholder="Search name or goal…">
+          <button id="refreshUsersBtn" class="btn-secondary">Refresh</button>
+        </div>
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr>
+              <th>Name</th><th>Goal</th><th>Weight → Target</th><th>Level</th>
+              <th>Onboarded</th><th>Admin</th><th>Joined</th><th></th>
+            </tr></thead>
+            <tbody id="usersBody"></tbody>
+          </table>
+          <p id="usersEmpty" class="muted hidden">No users found.</p>
+        </div>
+      </section>
+
+      <!-- Exercises -->
+      <section id="section-exercises" class="section hidden">
+        <div class="panel">
+          <h3 id="exerciseFormTitle">Add exercise</h3>
+          <form id="exerciseForm" class="form-grid">
+            <input type="hidden" id="exId">
+            <label>Name<input id="exName" required placeholder="Bench Press"></label>
+            <label>Muscle group<input id="exMuscle" placeholder="Chest"></label>
+            <label>Sets<input id="exSets" type="number" min="1" placeholder="4"></label>
+            <label>Reps<input id="exReps" placeholder="8-12"></label>
+            <div class="form-actions">
+              <button type="submit" class="btn-primary">Save</button>
+              <button type="button" id="exCancelBtn" class="btn-ghost hidden">Cancel edit</button>
+            </div>
+          </form>
+        </div>
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Muscle group</th><th>Sets</th><th>Reps</th><th></th></tr></thead>
+            <tbody id="exercisesBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Foods -->
+      <section id="section-foods" class="section hidden">
+        <div class="panel">
+          <h3 id="foodFormTitle">Add food</h3>
+          <form id="foodForm" class="form-grid">
+            <input type="hidden" id="foodId">
+            <label>Name<input id="foodName" required placeholder="Chicken Breast 100g"></label>
+            <label>Category<input id="foodCategory" placeholder="Protein"></label>
+            <label>Kcal<input id="foodKcal" type="number" step="any" min="0"></label>
+            <label>Protein (g)<input id="foodProtein" type="number" step="any" min="0"></label>
+            <label>Carbs (g)<input id="foodCarbs" type="number" step="any" min="0"></label>
+            <label>Fat (g)<input id="foodFat" type="number" step="any" min="0"></label>
+            <div class="form-actions">
+              <button type="submit" class="btn-primary">Save</button>
+              <button type="button" id="foodCancelBtn" class="btn-ghost hidden">Cancel edit</button>
+            </div>
+          </form>
+        </div>
+        <div class="panel table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Category</th><th>Kcal</th><th>P / C / F (g)</th><th></th></tr></thead>
+            <tbody id="foodsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- App control -->
+      <section id="section-control" class="section hidden">
+        <div class="panel narrow">
+          <label class="block">Announcement banner
+            <input id="cfgAnnouncement" placeholder="e.g. New meal plans are live!">
+            <span class="muted small">Shown in the app. Leave empty to hide.</span>
+          </label>
+          <label class="block">Force update below version
+            <input id="cfgForceUpdate" placeholder="e.g. 4.2">
+            <span class="muted small">Users on an older app version must update. Leave empty to disable.</span>
+          </label>
+          <label class="toggle-row">
+            <input id="cfgMaintenance" type="checkbox">
+            <span>Maintenance mode <span class="muted small">(app shows a maintenance screen)</span></span>
+          </label>
+          <button id="saveConfigBtn" class="btn-primary">Save app control</button>
+          <p id="configMsg" class="msg"></p>
+        </div>
+      </section>
+
+      <!-- Notifications -->
+      <section id="section-notifications" class="section hidden">
+        <div class="panel narrow">
+          <p class="notice">Push sending is not connected yet (no FCM). Messages saved here are <strong>queued</strong> in the database and will be sent once push is set up.</p>
+          <form id="notifForm">
+            <label class="block">Title<input id="notifTitle" required placeholder="Time to train"></label>
+            <label class="block">Message<textarea id="notifBody" required rows="3" placeholder="Your workout is waiting…"></textarea></label>
+            <button type="submit" class="btn-primary">Queue notification</button>
+          </form>
+          <p id="notifMsg" class="msg"></p>
+        </div>
+        <div class="panel narrow">
+          <h3>Queued / past</h3>
+          <div id="notifList" class="muted">Loading…</div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- User detail modal -->
+<div id="userModal" class="modal hidden">
+  <div class="modal-card">
+    <button id="modalCloseBtn" class="modal-close" aria-label="Close">✕</button>
+    <div id="modalContent"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
