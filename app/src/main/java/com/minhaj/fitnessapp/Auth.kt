@@ -32,19 +32,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -89,113 +93,93 @@ fun logOut(context: Context) {
     SupabaseSync.logout(context)
 }
 
-private enum class AuthMode { Login, SignUp }
-
 
 @Composable
 fun AuthFlow(onAuthenticated: () -> Unit, externalError: String? = null) {
     val context = LocalContext.current
-    var mode by remember { mutableStateOf(AuthMode.Login) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
-    var submitting by remember { mutableStateOf(false) }
+    var phoneDigits by remember { mutableStateOf("") }
+    var verifyPhone by remember { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(externalError) }
-    androidx.compose.runtime.LaunchedEffect(externalError) {
+    LaunchedEffect(externalError) {
         if (externalError != null) error = externalError
     }
 
-    fun submit() {
-        if (submitting) return
-        submitting = true
+    fun e164(): String = "+880" + phoneDigits.removePrefix("0")
+
+    fun sendCode() {
+        if (sending) return
+        sending = true
         error = null
-        val done: (Boolean, String?) -> Unit = { success, message ->
-            submitting = false
-            if (success) onAuthenticated() else error = message
-        }
-        if (mode == AuthMode.SignUp) {
-            SupabaseSync.signUp(context, email.trim(), password, done)
-        } else {
-            SupabaseSync.signIn(context, email.trim(), password, done)
+        val phone = e164()
+        SupabaseSync.sendPhoneOtp(context, phone) { success, message ->
+            sending = false
+            if (success) verifyPhone = phone else error = message
         }
     }
 
-    BackHandler(enabled = mode == AuthMode.SignUp) { mode = AuthMode.Login }
+    BackHandler(enabled = verifyPhone != null) { verifyPhone = null }
 
-    EntryScreen(
-        mode = mode,
-        email = email,
-        password = password,
-        confirmPassword = confirmPassword,
-        submitting = submitting,
-        error = error,
-        onEmailChange = { email = it; error = null },
-        onPasswordChange = { password = it; error = null },
-        onConfirmPasswordChange = { confirmPassword = it; error = null },
-        onBack = { if (mode == AuthMode.SignUp) mode = AuthMode.Login },
-        onToggleMode = {
-            mode = if (mode == AuthMode.Login) AuthMode.SignUp else AuthMode.Login
-            error = null
-        },
-        onGoogle = {
-            error = null
-            runCatching {
-                context.startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse(SupabaseSync.googleAuthorizeUrl())
-                    )
-                )
-            }.onFailure {
-                error = "Could not open the browser for Google sign-in."
+    val currentVerify = verifyPhone
+    if (currentVerify != null) {
+        VerifyScreen(
+            phone = currentVerify,
+            onBack = { verifyPhone = null },
+            onVerified = onAuthenticated,
+            onResend = { done ->
+                SupabaseSync.sendPhoneOtp(context, currentVerify) { success, message ->
+                    done(success, message)
+                }
             }
-        },
-        onSubmit = { submit() }
-    )
+        )
+    } else {
+        EntryScreen(
+            phoneDigits = phoneDigits,
+            sending = sending,
+            error = error,
+            onPhoneChange = { phoneDigits = it; error = null },
+            onGoogle = {
+                error = null
+                runCatching {
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse(SupabaseSync.googleAuthorizeUrl())
+                        )
+                    )
+                }.onFailure {
+                    error = "Could not open the browser for Google sign-in."
+                }
+            },
+            onSendCode = { sendCode() }
+        )
+    }
 }
 
-private fun isValidEmail(email: String): Boolean {
-    val trimmed = email.trim()
-    val at = trimmed.indexOf('@')
-    return at > 0 && trimmed.indexOf('.', at) > at + 1 &&
-        !trimmed.contains(' ') && trimmed.length >= 6
+private fun formatPhone(digits: String): String {
+    // 01XXX-XXXXXX grouping for Bangladeshi numbers.
+    return when {
+        digits.length <= 5 -> digits
+        else -> digits.substring(0, 5) + "-" + digits.substring(5)
+    }
 }
 
 @Composable
 private fun EntryScreen(
-    mode: AuthMode,
-    email: String,
-    password: String,
-    confirmPassword: String,
-    submitting: Boolean,
+    phoneDigits: String,
+    sending: Boolean,
     error: String?,
-    onEmailChange: (String) -> Unit,
-    onPasswordChange: (String) -> Unit,
-    onConfirmPasswordChange: (String) -> Unit,
-    onBack: () -> Unit,
-    onToggleMode: () -> Unit,
+    onPhoneChange: (String) -> Unit,
     onGoogle: () -> Unit,
-    onSubmit: () -> Unit
+    onSendCode: () -> Unit
 ) {
-    val isLogin = mode == AuthMode.Login
-    val passwordsMatch = isLogin || password == confirmPassword
-    val canSubmit = isValidEmail(email) && password.length >= 6 &&
-        passwordsMatch && !submitting
+    val canSend = phoneDigits.length >= 10 && !sending
     val hint = when {
         error != null -> error
-        email.isNotEmpty() && !isValidEmail(email) -> "Enter a valid email address."
-        password.isNotEmpty() && password.length < 6 ->
-            "Password must be at least 6 characters."
-        !isLogin && confirmPassword.isNotEmpty() && !passwordsMatch ->
-            "Passwords do not match."
-        isLogin -> "Log in with your email and password."
-        else -> "Create a password with at least 6 characters."
+        phoneDigits.isNotEmpty() && phoneDigits.length < 10 ->
+            "Enter your 11-digit mobile number."
+        else -> "We will SMS you a 6-digit code. No password needed."
     }
-    val hintIsError = error != null ||
-        (email.isNotEmpty() && !isValidEmail(email)) ||
-        (password.isNotEmpty() && password.length < 6) ||
-        (!isLogin && confirmPassword.isNotEmpty() && !passwordsMatch)
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -210,18 +194,12 @@ private fun EntryScreen(
         ) {
             AuthHeader(
                 icon = Icons.Filled.FitnessCenter,
-                title = if (isLogin) "Welcome back" else "Create your account",
-                subtitle = if (isLogin) {
-                    "Log in to pick up where you left off."
-                } else {
-                    "Set up your workout and meal plan."
-                },
-                onBack = onBack
+                title = "Welcome back",
+                subtitle = "Log in to pick up where you left off.",
+                onBack = {}
             )
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 Spacer(Modifier.height(49.dp))
-
-                // Continue with Google
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -242,20 +220,12 @@ private fun EntryScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-
                 Spacer(Modifier.height(34.dp))
-
-                // "or" divider
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(1.dp)
-                            .background(ABorder)
-                    )
+                    Box(Modifier.weight(1f).height(1.dp).background(ABorder))
                     Text(
                         text = "or",
                         color = ATextSecondary,
@@ -264,103 +234,288 @@ private fun EntryScreen(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.width(46.dp)
                     )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(1.dp)
-                            .background(ABorder)
-                    )
+                    Box(Modifier.weight(1f).height(1.dp).background(ABorder))
                 }
-
                 Spacer(Modifier.height(36.dp))
-
-                AuthFieldLabel("Email address")
+                AuthFieldLabel("Phone number")
                 Spacer(Modifier.height(10.dp))
-                AuthTextField(
-                    value = email,
-                    placeholder = "you@example.com",
-                    contentDescription = "Email address",
-                    keyboardType = KeyboardType.Email,
-                    imeAction = ImeAction.Next,
-                    onValueChange = { onEmailChange(it.trim()) },
-                    onImeAction = {}
+                PhoneField(
+                    digits = phoneDigits,
+                    onDigitsChange = onPhoneChange,
+                    onDone = { if (canSend) onSendCode() }
                 )
-
-                Spacer(Modifier.height(20.dp))
-                AuthFieldLabel("Password")
-                Spacer(Modifier.height(10.dp))
-                AuthPasswordField(
-                    value = password,
-                    placeholder = "Your password",
-                    contentDescription = "Password",
-                    imeAction = if (isLogin) ImeAction.Done else ImeAction.Next,
-                    onValueChange = onPasswordChange,
-                    onImeAction = { if (canSubmit) onSubmit() }
-                )
-
-                if (!isLogin) {
-                    Spacer(Modifier.height(20.dp))
-                    AuthFieldLabel("Confirm password")
-                    Spacer(Modifier.height(10.dp))
-                    AuthPasswordField(
-                        value = confirmPassword,
-                        placeholder = "Repeat your password",
-                        contentDescription = "Confirm password",
-                        imeAction = ImeAction.Done,
-                        onValueChange = onConfirmPasswordChange,
-                        onImeAction = { if (canSubmit) onSubmit() }
-                    )
-                }
-
                 Spacer(Modifier.height(14.dp))
                 Text(
                     text = hint,
-                    color = if (hintIsError) Color(0xFFFF6B6B) else ATextSecondary,
+                    color = if (error != null) Color(0xFFFF6B6B) else ATextSecondary,
                     fontSize = 14.sp,
                     lineHeight = 21.sp
                 )
-
                 Spacer(Modifier.height(35.dp))
                 AuthPrimaryButton(
-                    text = when {
-                        submitting && isLogin -> "Logging in…"
-                        submitting -> "Creating account…"
-                        isLogin -> "Log in"
-                        else -> "Create account"
-                    },
-                    enabled = canSubmit,
-                    onClick = onSubmit
+                    text = if (sending) "Sending code…" else "Send code",
+                    enabled = canSend,
+                    onClick = onSendCode
                 )
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+}
 
-        // Login <-> Sign Up switch, pinned to the bottom.
-        Row(
+@Composable
+private fun PhoneField(
+    digits: String,
+    onDigitsChange: (String) -> Unit,
+    onDone: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(ASurface01)
+            .border(1.dp, if (focused) APrimary else ABorder, RoundedCornerShape(14.dp))
+            .padding(start = 17.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "+880",
+            color = Color.White,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.width(1.dp).height(24.dp).background(ABorder))
+        Spacer(Modifier.width(12.dp))
+        BasicTextField(
+            value = formatPhone(digits),
+            onValueChange = { input ->
+                onDigitsChange(input.filter { it.isDigit() }.take(11))
+            },
+            singleLine = true,
+            textStyle = TextStyle(color = Color.White, fontSize = 16.sp, lineHeight = 22.sp),
+            cursorBrush = SolidColor(APrimary),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Phone,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(bottom = 28.dp)
-                .height(48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { onToggleMode() },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+                .weight(1f)
+                .onFocusChanged { focused = it.isFocused }
+                .semantics { contentDescription = "Phone number" },
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (digits.isEmpty()) {
+                        Text(
+                            text = "01XXX-XXXXXX",
+                            color = ATextSecondary,
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp
+                        )
+                    }
+                    inner()
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun VerifyScreen(
+    phone: String,
+    onBack: () -> Unit,
+    onVerified: () -> Unit,
+    onResend: ((Boolean, String?) -> Unit) -> Unit
+) {
+    val context = LocalContext.current
+    var code by remember { mutableStateOf(List(6) { "" }) }
+    var verifying by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var resendIn by remember { mutableStateOf(30) }
+    val focusRequesters = remember { List(6) { FocusRequester() } }
+
+    LaunchedEffect(resendIn) {
+        if (resendIn > 0) {
+            kotlinx.coroutines.delay(1000)
+            resendIn -= 1
+        }
+    }
+    LaunchedEffect(Unit) { focusRequesters[0].requestFocus() }
+
+    fun verify(fullCode: String) {
+        if (verifying || fullCode.length != 6) return
+        verifying = true
+        error = null
+        SupabaseSync.verifyPhoneOtp(context, phone, fullCode) { success, message ->
+            verifying = false
+            if (success) onVerified() else error = message
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ABg)
+            .statusBarsPadding()
+            .imePadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
         ) {
-            Text(
-                text = if (isLogin) "Don’t have an account?" else "Already have an account?",
-                color = ATextSecondary,
-                fontSize = 15.sp,
-                lineHeight = 22.sp
+            AuthHeader(
+                icon = Icons.Filled.FitnessCenter,
+                title = "Verify phone",
+                subtitle = "Enter the 6-digit code sent to $phone.",
+                onBack = onBack
             )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = if (isLogin) "Sign up" else "Log in",
-                color = APrimary,
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(40.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    for (i in 0 until 6) {
+                        var focused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .size(width = 50.dp, height = 60.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(ASurface01)
+                                .border(
+                                    1.dp,
+                                    if (focused) APrimary else ABorder,
+                                    RoundedCornerShape(14.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BasicTextField(
+                                value = code[i],
+                                onValueChange = { input ->
+                                    val digitsOnly = input.filter { it.isDigit() }
+                                    when {
+                                        digitsOnly.length >= 6 -> {
+                                            val pasted = digitsOnly.take(6)
+                                            code = pasted.map { it.toString() }
+                                            focusRequesters[5].requestFocus()
+                                            verify(pasted)
+                                        }
+                                        digitsOnly.isNotEmpty() -> {
+                                            val next = code.toMutableList()
+                                            next[i] = digitsOnly.last().toString()
+                                            code = next
+                                            error = null
+                                            if (i < 5) {
+                                                focusRequesters[i + 1].requestFocus()
+                                            } else {
+                                                verify(next.joinToString(""))
+                                            }
+                                        }
+                                        else -> {
+                                            val next = code.toMutableList()
+                                            next[i] = ""
+                                            code = next
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = Color.White,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                ),
+                                cursorBrush = SolidColor(APrimary),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.NumberPassword
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focusRequesters[i])
+                                    .onFocusChanged { focused = it.isFocused }
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.key == Key.Backspace &&
+                                            code[i].isEmpty() && i > 0
+                                        ) {
+                                            val next = code.toMutableList()
+                                            next[i - 1] = ""
+                                            code = next
+                                            focusRequesters[i - 1].requestFocus()
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                    .semantics {
+                                        contentDescription = "Code digit ${i + 1}"
+                                    }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = error ?: if (verifying) "Verifying…" else
+                        "Didn't get the code? Check the number or resend.",
+                    color = if (error != null) Color(0xFFFF6B6B) else ATextSecondary,
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp
+                )
+                Spacer(Modifier.height(28.dp))
+                AuthPrimaryButton(
+                    text = if (verifying) "Verifying…" else "Verify",
+                    enabled = code.all { it.isNotEmpty() } && !verifying,
+                    onClick = { verify(code.joinToString("")) }
+                )
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Change number",
+                        color = APrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onBack() }
+                            .padding(8.dp)
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    if (resendIn > 0) {
+                        Text(
+                            text = "Resend in ${resendIn}s",
+                            color = ATextSecondary,
+                            fontSize = 15.sp
+                        )
+                    } else {
+                        Text(
+                            text = "Resend code",
+                            color = APrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    resendIn = 30
+                                    error = null
+                                    onResend { success, message ->
+                                        if (!success) error = message
+                                    }
+                                }
+                                .padding(8.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }
@@ -443,48 +598,6 @@ private fun AuthTextField(
         )
         trailing?.invoke()
     }
-}
-
-@Composable
-private fun AuthPasswordField(
-    value: String,
-    placeholder: String,
-    contentDescription: String,
-    imeAction: ImeAction,
-    onValueChange: (String) -> Unit,
-    onImeAction: () -> Unit
-) {
-    var visible by remember { mutableStateOf(false) }
-    AuthTextField(
-        value = value,
-        placeholder = placeholder,
-        contentDescription = contentDescription,
-        keyboardType = KeyboardType.Password,
-        imeAction = imeAction,
-        onValueChange = onValueChange,
-        onImeAction = onImeAction,
-        visualTransformation = if (visible) {
-            androidx.compose.ui.text.input.VisualTransformation.None
-        } else {
-            androidx.compose.ui.text.input.PasswordVisualTransformation()
-        },
-        trailing = {
-            Icon(
-                imageVector = if (visible) {
-                    Icons.Filled.VisibilityOff
-                } else {
-                    Icons.Filled.Visibility
-                },
-                contentDescription = if (visible) "Hide password" else "Show password",
-                tint = ATextSecondary,
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .clickable { visible = !visible }
-                    .padding(2.dp)
-            )
-        }
-    )
 }
 
 @Composable

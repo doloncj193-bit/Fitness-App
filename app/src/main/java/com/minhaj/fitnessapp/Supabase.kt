@@ -83,60 +83,60 @@ object SupabaseSync {
         }
     }
 
-    // ---- Email + password auth ----
+    // ---- Phone OTP auth (SMS) ----
 
-    fun signUp(
+    /** Send a 6-digit SMS code. phone must be E.164, e.g. +8801XXXXXXXXX. */
+    fun sendPhoneOtp(
         context: Context,
-        email: String,
-        password: String,
-        onResult: (Boolean, String?) -> Unit
-    ) = authRequest(context, "/auth/v1/signup", email, password, true, onResult)
-
-    fun signIn(
-        context: Context,
-        email: String,
-        password: String,
-        onResult: (Boolean, String?) -> Unit
-    ) = authRequest(
-        context, "/auth/v1/token?grant_type=password", email, password, false, onResult
-    )
-
-    private fun authRequest(
-        context: Context,
-        path: String,
-        email: String,
-        password: String,
-        isSignUp: Boolean,
+        phone: String,
         onResult: (Boolean, String?) -> Unit
     ) {
         Thread {
             val (code, body) = runCatching {
                 request(
-                    "POST", path,
-                    JSONObject().put("email", email).put("password", password)
+                    "POST", "/auth/v1/otp",
+                    JSONObject().put("phone", phone).put("create_user", true)
+                )
+            }.getOrElse { -1 to "" }
+            postToMain {
+                onResult(
+                    code in 200..299,
+                    when {
+                        code in 200..299 -> null
+                        code == -1 -> "No connection. Check your internet and try again."
+                        else -> friendlyError(body, "Could not send the code. Try again.")
+                    }
+                )
+            }
+        }.start()
+    }
+
+    /** Verify the SMS code; on success saves session and syncs like Google. */
+    fun verifyPhoneOtp(
+        context: Context,
+        phone: String,
+        token: String,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        Thread {
+            val (code, body) = runCatching {
+                request(
+                    "POST", "/auth/v1/verify",
+                    JSONObject().put("type", "sms").put("phone", phone)
+                        .put("token", token)
                 )
             }.getOrElse { -1 to "" }
             if (code in 200..299) {
                 val json = runCatching { JSONObject(body) }.getOrNull()
                 if (json != null && json.optString("access_token").isNotBlank()) {
                     saveSession(context, json)
-                    // Pull + merge server data, then push local data up,
-                    // before the UI moves on (so onboarding state is right).
+                    context.getSharedPreferences(SB_AUTH_PREFS, Context.MODE_PRIVATE)
+                        .edit().putString("phone", phone).apply()
                     runCatching { pullAndMerge(context) }
                     runCatching { pushAllNow(context) }
                     postToMain { onResult(true, null) }
                     return@Thread
                 }
-                // Signup succeeded but no session: email confirmation is on.
-                postToMain {
-                    onResult(
-                        false,
-                        "Account created, but email confirmation is still on. " +
-                            "Check your inbox to confirm, or turn off " +
-                            "\"Confirm email\" in Supabase Authentication settings."
-                    )
-                }
-                return@Thread
             }
             postToMain {
                 onResult(
@@ -144,17 +144,12 @@ object SupabaseSync {
                     if (code == -1) {
                         "No connection. Check your internet and try again."
                     } else {
-                        friendlyError(
-                            body,
-                            if (isSignUp) "Could not create the account."
-                            else "Could not log in. Check your email and password."
-                        )
+                        friendlyError(body, "Invalid or expired code. Try again.")
                     }
                 )
             }
         }.start()
     }
-
 
     // ---- Google OAuth (browser + deep-link callback) ----
 
@@ -238,7 +233,7 @@ object SupabaseSync {
             "Google sign-in was cancelled."
         error.contains("provider", ignoreCase = true) &&
             error.contains("not enabled", ignoreCase = true) ->
-            "Google sign-in is not enabled yet. Use your email for now."
+            "Google sign-in is not enabled yet. Use your phone number for now."
         else -> "Google sign-in failed: $error"
     }
 
@@ -636,23 +631,25 @@ object SupabaseSync {
                 json.optString(key).takeIf { it.isNotBlank() }
             } ?: return fallback
         return when {
-            message.contains("invalid login credentials", ignoreCase = true) ->
-                "Wrong email or password. Try again."
-            message.contains("already registered", ignoreCase = true) ||
-                message.contains("already exists", ignoreCase = true) ->
-                "This email already has an account. Log in instead."
-            message.contains("password", ignoreCase = true) &&
-                (message.contains("least", ignoreCase = true) ||
-                    message.contains("weak", ignoreCase = true) ||
-                    message.contains("short", ignoreCase = true)) ->
-                "Password is too weak. Use at least 6 characters."
-            message.contains("email not confirmed", ignoreCase = true) ->
-                "Email not confirmed yet. Check your inbox, or turn off " +
-                    "\"Confirm email\" in Supabase Authentication settings."
-            message.contains("rate", ignoreCase = true) ->
+            message.contains("sms", ignoreCase = true) &&
+                (message.contains("not configured", ignoreCase = true) ||
+                    message.contains("provider", ignoreCase = true) ||
+                    message.contains("disabled", ignoreCase = true)) ->
+                "SMS login is not set up yet. Use Google sign-in for now."
+            message.contains("phone", ignoreCase = true) &&
+                (message.contains("disabled", ignoreCase = true) ||
+                    message.contains("not enabled", ignoreCase = true)) ->
+                "Phone login is not enabled yet. Use Google sign-in for now."
+            message.contains("otp", ignoreCase = true) ||
+                message.contains("token", ignoreCase = true) ||
+                message.contains("expired", ignoreCase = true) ||
+                message.contains("invalid", ignoreCase = true) ->
+                "Invalid or expired code. Check the code and try again."
+            message.contains("rate", ignoreCase = true) ||
+                message.contains("too many", ignoreCase = true) ->
                 "Too many attempts. Wait a minute and try again."
-            message.contains("signups not allowed", ignoreCase = true) ->
-                "No account found for this email. Sign up first."
+            message.contains("invalid phone", ignoreCase = true) ->
+                "Enter a valid phone number."
             else -> message
         }
     }
