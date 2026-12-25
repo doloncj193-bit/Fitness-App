@@ -1,6 +1,8 @@
 package com.minhaj.fitnessapp
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -91,14 +93,17 @@ private enum class AuthMode { Login, SignUp }
 
 
 @Composable
-fun AuthFlow(onAuthenticated: () -> Unit) {
+fun AuthFlow(onAuthenticated: () -> Unit, externalError: String? = null) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(AuthMode.Login) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(externalError) }
+    androidx.compose.runtime.LaunchedEffect(externalError) {
+        if (externalError != null) error = externalError
+    }
 
     fun submit() {
         if (submitting) return
@@ -132,7 +137,19 @@ fun AuthFlow(onAuthenticated: () -> Unit) {
             mode = if (mode == AuthMode.Login) AuthMode.SignUp else AuthMode.Login
             error = null
         },
-        onGoogle = { error = "Google login coming soon. Use your email for now." },
+        onGoogle = {
+            error = null
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse(SupabaseSync.googleAuthorizeUrl())
+                    )
+                )
+            }.onFailure {
+                error = "Could not open the browser for Google sign-in."
+            }
+        },
         onSubmit = { submit() }
     )
 }

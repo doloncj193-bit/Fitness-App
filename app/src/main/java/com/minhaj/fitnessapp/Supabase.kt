@@ -8,6 +8,7 @@ import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -152,6 +153,93 @@ object SupabaseSync {
                 )
             }
         }.start()
+    }
+
+
+    // ---- Google OAuth (browser + deep-link callback) ----
+
+    fun googleAuthorizeUrl(): String =
+        "$SUPABASE_URL/auth/v1/authorize?provider=google" +
+            "&redirect_to=fitnessapp://auth-callback"
+
+    /**
+     * Handle fitnessapp://auth-callback#access_token=...&refresh_token=...
+     * (or #error=...&error_description=...). Fetches the user, saves the
+     * session, then pull/merge + push sync like email login.
+     */
+    fun handleOAuthCallback(
+        context: Context,
+        callbackUrl: String,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        val params = parseCallbackParams(callbackUrl)
+        val error = params["error_description"] ?: params["error"]
+        if (!error.isNullOrBlank()) {
+            onResult(false, friendlyOAuthError(error))
+            return
+        }
+        val accessToken = params["access_token"]
+        if (accessToken.isNullOrBlank()) {
+            onResult(false, "Google sign-in did not complete. Try again.")
+            return
+        }
+        Thread {
+            val (code, body) = runCatching {
+                request("GET", "/auth/v1/user", null, accessToken = accessToken)
+            }.getOrElse { -1 to "" }
+            val user = if (code in 200..299) {
+                runCatching { JSONObject(body) }.getOrNull()
+            } else null
+            if (user == null || user.optString("id").isBlank()) {
+                postToMain {
+                    onResult(
+                        false,
+                        if (code == -1) {
+                            "No connection. Check your internet and try again."
+                        } else {
+                            "Google sign-in failed. Try again."
+                        }
+                    )
+                }
+                return@Thread
+            }
+            val sessionJson = JSONObject()
+                .put("access_token", accessToken)
+                .put("refresh_token", params["refresh_token"] ?: "")
+                .put("expires_in", params["expires_in"]?.toLongOrNull() ?: 3600)
+                .put("user", user)
+            saveSession(context, sessionJson)
+            runCatching { pullAndMerge(context) }
+            runCatching { pushAllNow(context) }
+            postToMain { onResult(true, null) }
+        }.start()
+    }
+
+    private fun parseCallbackParams(url: String): Map<String, String> {
+        val params = mutableMapOf<String, String>()
+        val fragment = url.substringAfter('#', "")
+        val query = url.substringBefore('#').substringAfter('?', "")
+        listOf(query, fragment).forEach { part ->
+            part.split('&').forEach { pair ->
+                val key = pair.substringBefore('=', "")
+                if (key.isNotBlank()) {
+                    params[key] = runCatching {
+                        URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+                    }.getOrDefault(pair.substringAfter('=', ""))
+                }
+            }
+        }
+        return params
+    }
+
+    private fun friendlyOAuthError(error: String): String = when {
+        error.contains("access_denied", ignoreCase = true) ||
+            error.contains("cancel", ignoreCase = true) ->
+            "Google sign-in was cancelled."
+        error.contains("provider", ignoreCase = true) &&
+            error.contains("not enabled", ignoreCase = true) ->
+            "Google sign-in is not enabled yet. Use your email for now."
+        else -> "Google sign-in failed: $error"
     }
 
     // ---- Sync entry points (best-effort, never block the UI) ----
