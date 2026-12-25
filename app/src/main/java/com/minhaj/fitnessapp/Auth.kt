@@ -156,14 +156,6 @@ fun AuthFlow(onAuthenticated: () -> Unit, externalError: String? = null) {
     }
 }
 
-private fun formatPhone(digits: String): String {
-    // 01XXX-XXXXXX grouping for Bangladeshi numbers.
-    return when {
-        digits.length <= 5 -> digits
-        else -> digits.substring(0, 5) + "-" + digits.substring(5)
-    }
-}
-
 @Composable
 private fun EntryScreen(
     phoneDigits: String,
@@ -291,7 +283,7 @@ private fun PhoneField(
         Box(Modifier.width(1.dp).height(24.dp).background(ABorder))
         Spacer(Modifier.width(12.dp))
         BasicTextField(
-            value = formatPhone(digits),
+            value = digits,
             onValueChange = { input ->
                 onDigitsChange(input.filter { it.isDigit() }.take(11))
             },
