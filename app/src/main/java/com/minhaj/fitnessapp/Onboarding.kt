@@ -104,10 +104,10 @@ private val MonthNames = listOf(
 )
 
 @Composable
-fun OnboardingFlow(onFinished: () -> Unit) {
+fun OnboardingFlow(onFinished: () -> Unit, startStep: Int = 1) {
     val context = LocalContext.current
     val answers = remember { Answers() }
-    var step by remember { mutableIntStateOf(1) }
+    var step by remember { mutableIntStateOf(startStep) }
     var showSkipDialog by remember { mutableStateOf(false) }
     var editingFromSummary by remember { mutableStateOf(false) }
 
@@ -164,7 +164,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
         if (editingFromSummary) {
             editingFromSummary = false
             step = 14
-        } else if (step > 1) {
+        } else if (step > startStep) {
             step--
         }
     }
@@ -174,7 +174,7 @@ fun OnboardingFlow(onFinished: () -> Unit) {
         showSkipDialog = true
     }
 
-    BackHandler(enabled = step > 1) { back() }
+    BackHandler(enabled = step > startStep) { back() }
 
     if (showSkipDialog) {
         AlertDialog(
@@ -432,6 +432,12 @@ fun OnboardingFlow(onFinished: () -> Unit) {
             onClick = { next() }
         )
     }
+}
+
+/** Onboarding 01 · Welcome, shown first for new/logged-out users. */
+@Composable
+fun OnboardingWelcomeScreen(onGetStarted: () -> Unit, onSkip: () -> Unit) {
+    WelcomeScreen(onGetStarted = onGetStarted, onSkip = onSkip)
 }
 
 @Composable

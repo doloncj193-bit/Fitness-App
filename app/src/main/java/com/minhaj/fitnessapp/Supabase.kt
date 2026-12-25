@@ -83,74 +83,6 @@ object SupabaseSync {
         }
     }
 
-    // ---- Phone OTP auth (SMS) ----
-
-    /** Send a 6-digit SMS code. phone must be E.164, e.g. +8801XXXXXXXXX. */
-    fun sendPhoneOtp(
-        context: Context,
-        phone: String,
-        onResult: (Boolean, String?) -> Unit
-    ) {
-        Thread {
-            val (code, body) = runCatching {
-                request(
-                    "POST", "/auth/v1/otp",
-                    JSONObject().put("phone", phone).put("create_user", true)
-                )
-            }.getOrElse { -1 to "" }
-            postToMain {
-                onResult(
-                    code in 200..299,
-                    when {
-                        code in 200..299 -> null
-                        code == -1 -> "No connection. Check your internet and try again."
-                        else -> friendlyError(body, "Could not send the code. Try again.")
-                    }
-                )
-            }
-        }.start()
-    }
-
-    /** Verify the SMS code; on success saves session and syncs like Google. */
-    fun verifyPhoneOtp(
-        context: Context,
-        phone: String,
-        token: String,
-        onResult: (Boolean, String?) -> Unit
-    ) {
-        Thread {
-            val (code, body) = runCatching {
-                request(
-                    "POST", "/auth/v1/verify",
-                    JSONObject().put("type", "sms").put("phone", phone)
-                        .put("token", token)
-                )
-            }.getOrElse { -1 to "" }
-            if (code in 200..299) {
-                val json = runCatching { JSONObject(body) }.getOrNull()
-                if (json != null && json.optString("access_token").isNotBlank()) {
-                    saveSession(context, json)
-                    context.getSharedPreferences(SB_AUTH_PREFS, Context.MODE_PRIVATE)
-                        .edit().putString("phone", phone).apply()
-                    runCatching { pullAndMerge(context) }
-                    runCatching { pushAllNow(context) }
-                    postToMain { onResult(true, null) }
-                    return@Thread
-                }
-            }
-            postToMain {
-                onResult(
-                    false,
-                    if (code == -1) {
-                        "No connection. Check your internet and try again."
-                    } else {
-                        friendlyError(body, "Invalid or expired code. Try again.")
-                    }
-                )
-            }
-        }.start()
-    }
-
     // ---- Google OAuth (browser + deep-link callback) ----
 
     fun googleAuthorizeUrl(): String =
@@ -233,7 +165,7 @@ object SupabaseSync {
             "Google sign-in was cancelled."
         error.contains("provider", ignoreCase = true) &&
             error.contains("not enabled", ignoreCase = true) ->
-            "Google sign-in is not enabled yet. Use your phone number for now."
+            "Google sign-in is not enabled yet. Please try again later."
         else -> "Google sign-in failed: $error"
     }
 
@@ -624,35 +556,6 @@ object SupabaseSync {
         }
     }
 
-    private fun friendlyError(body: String, fallback: String): String {
-        val json = runCatching { JSONObject(body) }.getOrNull() ?: return fallback
-        val message = listOf("msg", "message", "error_description", "error")
-            .firstNotNullOfOrNull { key ->
-                json.optString(key).takeIf { it.isNotBlank() }
-            } ?: return fallback
-        return when {
-            message.contains("sms", ignoreCase = true) &&
-                (message.contains("not configured", ignoreCase = true) ||
-                    message.contains("provider", ignoreCase = true) ||
-                    message.contains("disabled", ignoreCase = true)) ->
-                "SMS login is not set up yet. Use Google sign-in for now."
-            message.contains("phone", ignoreCase = true) &&
-                (message.contains("disabled", ignoreCase = true) ||
-                    message.contains("not enabled", ignoreCase = true)) ->
-                "Phone login is not enabled yet. Use Google sign-in for now."
-            message.contains("otp", ignoreCase = true) ||
-                message.contains("token", ignoreCase = true) ||
-                message.contains("expired", ignoreCase = true) ||
-                message.contains("invalid", ignoreCase = true) ->
-                "Invalid or expired code. Check the code and try again."
-            message.contains("rate", ignoreCase = true) ||
-                message.contains("too many", ignoreCase = true) ->
-                "Too many attempts. Wait a minute and try again."
-            message.contains("invalid phone", ignoreCase = true) ->
-                "Enter a valid phone number."
-            else -> message
-        }
-    }
 
     private fun postToMain(block: () -> Unit) {
         Handler(Looper.getMainLooper()).post(block)

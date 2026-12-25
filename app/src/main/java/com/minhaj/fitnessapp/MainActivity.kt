@@ -146,6 +146,9 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     var showSignedOut by remember { mutableStateOf(false) }
+                    // New/logged-out users see Onboarding 01 Welcome first,
+                    // then Google login; returning users skip straight in.
+                    var showWelcome by remember { mutableStateOf(!loggedIn) }
                     var authError by remember { mutableStateOf<String?>(null) }
                     // Complete Google sign-in when the browser redirects back.
                     LaunchedEffect(authCallbackUrl) {
@@ -157,12 +160,14 @@ class MainActivity : ComponentActivity() {
                             if (success) {
                                 authError = null
                                 showSignedOut = false
+                                showWelcome = false
                                 loggedIn = true
                                 onboardingDone =
                                     isOnboardingCompleted(this@MainActivity)
                             } else {
                                 authError = message
                                 showSignedOut = false
+                                showWelcome = false
                             }
                         }
                     }
@@ -173,17 +178,28 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize()) {
                         when {
                             showSignedOut -> SignedOutScreen(
-                                onLogin = { showSignedOut = false }
+                                onLogin = {
+                                    showSignedOut = false
+                                    showWelcome = true
+                                }
+                            )
+                            !loggedIn && showWelcome -> OnboardingWelcomeScreen(
+                                onGetStarted = { showWelcome = false },
+                                onSkip = { showWelcome = false }
                             )
                             !loggedIn -> AuthFlow(
                                 externalError = authError,
                                 onAuthenticated = {
+                                    showWelcome = false
                                     loggedIn = true
                                     onboardingDone =
                                         isOnboardingCompleted(this@MainActivity)
                                 }
                             )
                             !onboardingDone -> OnboardingFlow(
+                                // Welcome (01) was already shown before
+                                // login, so continue from step 02.
+                                startStep = 2,
                                 onFinished = { onboardingDone = true }
                             )
                             else -> HomeScreen(
