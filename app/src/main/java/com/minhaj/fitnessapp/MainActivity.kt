@@ -108,7 +108,20 @@ private val ProgressTrack = Color(0xFF35464F)
 private val TextInverse = Color(0xFF041012)
 
 class MainActivity : ComponentActivity() {
+    // Deep-link callback from Google sign-in (fitnessapp://auth-callback).
+    private var authCallbackUrl by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.data?.takeIf { it.scheme == "fitnessapp" }?.let {
+            authCallbackUrl = it.toString()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        authCallbackUrl = intent?.data
+            ?.takeIf { it.scheme == "fitnessapp" }?.toString()
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(
@@ -133,13 +146,42 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     var showSignedOut by remember { mutableStateOf(false) }
+                    var authError by remember { mutableStateOf<String?>(null) }
+                    // Complete Google sign-in when the browser redirects back.
+                    LaunchedEffect(authCallbackUrl) {
+                        val callback = authCallbackUrl ?: return@LaunchedEffect
+                        SupabaseSync.handleOAuthCallback(
+                            this@MainActivity, callback
+                        ) { success, message ->
+                            authCallbackUrl = null
+                            if (success) {
+                                authError = null
+                                showSignedOut = false
+                                loggedIn = true
+                                onboardingDone =
+                                    isOnboardingCompleted(this@MainActivity)
+                            } else {
+                                authError = message
+                                showSignedOut = false
+                            }
+                        }
+                    }
+                    // Best-effort Supabase sync retry on every launch.
+                    LaunchedEffect(Unit) {
+                        SupabaseSync.syncOnLaunch(this@MainActivity)
+                    }
                     Box(modifier = Modifier.fillMaxSize()) {
                         when {
                             showSignedOut -> SignedOutScreen(
                                 onLogin = { showSignedOut = false }
                             )
                             !loggedIn -> AuthFlow(
-                                onAuthenticated = { loggedIn = true }
+                                externalError = authError,
+                                onAuthenticated = {
+                                    loggedIn = true
+                                    onboardingDone =
+                                        isOnboardingCompleted(this@MainActivity)
+                                }
                             )
                             !onboardingDone -> OnboardingFlow(
                                 onFinished = { onboardingDone = true }
