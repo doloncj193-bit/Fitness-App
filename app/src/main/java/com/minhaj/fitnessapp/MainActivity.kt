@@ -139,16 +139,22 @@ class MainActivity : ComponentActivity() {
                     }
                     // Existing users who completed onboarding are treated as
                     // logged in, so an update never forces them through Auth.
+                    // But after an explicit logout a returning user must log
+                    // in again (straight to Google login, no onboarding).
                     var loggedIn by remember {
                         mutableStateOf(
                             isLoggedIn(this@MainActivity) ||
-                                isOnboardingCompleted(this@MainActivity)
+                                (isOnboardingCompleted(this@MainActivity) &&
+                                    !hasExplicitlyLoggedOut(this@MainActivity))
                         )
                     }
                     var showSignedOut by remember { mutableStateOf(false) }
-                    // New/logged-out users see Onboarding 01 Welcome first,
-                    // then Google login; returning users skip straight in.
-                    var showWelcome by remember { mutableStateOf(!loggedIn) }
+                    // Onboarding (incl. 01 Welcome) is first-time only:
+                    // returning users (completed before, even logged out)
+                    // open Google login directly.
+                    var showWelcome by remember {
+                        mutableStateOf(!loggedIn && !onboardingDone)
+                    }
                     var authError by remember { mutableStateOf<String?>(null) }
                     // Complete Google sign-in when the browser redirects back.
                     LaunchedEffect(authCallbackUrl) {
@@ -180,7 +186,7 @@ class MainActivity : ComponentActivity() {
                             showSignedOut -> SignedOutScreen(
                                 onLogin = {
                                     showSignedOut = false
-                                    showWelcome = true
+                                    showWelcome = !onboardingDone
                                 }
                             )
                             !loggedIn && showWelcome -> OnboardingWelcomeScreen(

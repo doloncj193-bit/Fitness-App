@@ -58,6 +58,10 @@ fun isLoggedIn(context: Context): Boolean =
     context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
         .getBoolean("logged_in", false)
 
+fun hasExplicitlyLoggedOut(context: Context): Boolean =
+    context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
+        .getBoolean("explicit_logout", false)
+
 fun logOut(context: Context) {
     SupabaseSync.logout(context)
 }

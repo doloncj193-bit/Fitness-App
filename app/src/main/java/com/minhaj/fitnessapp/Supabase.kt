@@ -45,6 +45,7 @@ object SupabaseSync {
         val user = json.optJSONObject("user")
         context.getSharedPreferences(SB_AUTH_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("logged_in", true)
+            .putBoolean("explicit_logout", false)
             .putString("access_token", json.optString("access_token"))
             .putString("refresh_token", json.optString("refresh_token"))
             .putString("user_id", user?.optString("id") ?: "")
@@ -59,6 +60,7 @@ object SupabaseSync {
     fun clearSession(context: Context) {
         context.getSharedPreferences(SB_AUTH_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("logged_in", false)
+            .putBoolean("explicit_logout", true)
             .remove("access_token")
             .remove("refresh_token")
             .remove("user_id")
