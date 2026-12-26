@@ -1162,27 +1162,37 @@ private val Goals = listOf(
 private data class GoalProgress(
     val title: String,
     val detail: String,
+    val subDetail: String,
     val fraction: Float
 )
 
-/** Real goal progress from the weight log's first entry to the target. */
+/**
+ * Real goal progress: starting (first input) -> current -> target.
+ * e.g. 96 kg -> 80 kg, current 92: 4 kg lost, 12 kg to go.
+ */
 @Composable
 private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress {
     val context = LocalContext.current
     return remember(goal, profile) {
-        val startKg = loadWeightLog(context).firstOrNull()?.kg ?: profile.weightKg
+        val startKg = ensureStartingWeight(context)
         val currentKg = profile.weightKg
         val targetKg = profile.targetKg
         when (goal.name) {
             "Weight Loss" -> {
                 val lost = startKg - currentKg
                 val total = startKg - targetKg
+                val remaining = currentKg - targetKg
                 GoalProgress(
-                    title = "$currentKg kg → $targetKg kg",
+                    title = "$startKg kg → $targetKg kg",
                     detail = when {
-                        lost > 0 -> "$lost kg lost"
-                        lost < 0 -> "${-lost} kg gained"
-                        else -> "Just started"
+                        remaining > 0 -> "$remaining kg to go"
+                        remaining == 0 -> "Target reached 🎉"
+                        else -> "${-remaining} kg past target"
+                    },
+                    subDetail = when {
+                        lost > 0 -> "Current $currentKg kg · $lost kg lost"
+                        lost < 0 -> "Current $currentKg kg · ${-lost} kg gained"
+                        else -> "Current $currentKg kg · Just started"
                     },
                     fraction = when {
                         total > 0 -> lost.toFloat() / total
@@ -1194,12 +1204,18 @@ private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress
             "Weight Gain", "Muscle Gain" -> {
                 val gained = currentKg - startKg
                 val total = targetKg - startKg
+                val remaining = targetKg - currentKg
                 GoalProgress(
-                    title = "$currentKg kg → $targetKg kg",
+                    title = "$startKg kg → $targetKg kg",
                     detail = when {
-                        gained > 0 -> "$gained kg gained"
-                        gained < 0 -> "${-gained} kg lost"
-                        else -> "Just started"
+                        remaining > 0 -> "$remaining kg to go"
+                        remaining == 0 -> "Target reached 🎉"
+                        else -> "${-remaining} kg past target"
+                    },
+                    subDetail = when {
+                        gained > 0 -> "Current $currentKg kg · $gained kg gained"
+                        gained < 0 -> "Current $currentKg kg · ${-gained} kg lost"
+                        else -> "Current $currentKg kg · Just started"
                     },
                     fraction = when {
                         total > 0 -> gained.toFloat() / total
@@ -1215,6 +1231,7 @@ private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress
                 GoalProgress(
                     title = "Weekly Workouts",
                     detail = "$done/${profile.frequency} completed",
+                    subDetail = "Current $currentKg kg",
                     fraction = if (profile.frequency > 0) {
                         done.toFloat() / profile.frequency
                     } else {
@@ -1225,8 +1242,9 @@ private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress
             else -> { // Maintain Weight: full inside a ±2 kg range of target
                 val diff = kotlin.math.abs(currentKg - targetKg)
                 GoalProgress(
-                    title = "Current $currentKg kg",
-                    detail = "Target ${targetKg - 2}–${targetKg + 2} kg",
+                    title = "$startKg kg → $targetKg kg",
+                    detail = if (diff <= 2) "On target" else "$diff kg from target",
+                    subDetail = "Current $currentKg kg · Target ${targetKg - 2}–${targetKg + 2} kg",
                     fraction = (1f - (diff - 2).coerceAtLeast(0) / 10f).coerceIn(0f, 1f)
                 )
             }
@@ -1310,21 +1328,26 @@ private fun GoalProgressCard(goal: Goal, profile: UserProfile, onWeightSaved: ()
             )
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = "${(progress.fraction * 100).toInt()}% of goal",
-            color = TextSecondary,
-            fontSize = 12.sp
-        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "${(progress.fraction * 100).toInt()}% of goal",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = progress.subDetail,
+                color = TextSecondary,
+                fontSize = 12.sp
+            )
+        }
     }
     if (showWeightDialog) {
         WeightInputDialog(
             initialKg = profile.weightKg,
             onDismiss = { showWeightDialog = false },
             onSave = { kg ->
-                appendWeightEntry(context, kg)
-                context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
-                    .edit().putInt("weight_kg", kg).apply()
-                SupabaseSync.pushAll(context)
+                recordCurrentWeight(context, kg)
                 showWeightDialog = false
                 onWeightSaved()
             }

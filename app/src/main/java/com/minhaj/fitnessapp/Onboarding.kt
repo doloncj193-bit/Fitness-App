@@ -143,6 +143,11 @@ fun OnboardingFlow(onFinished: () -> Unit, startStep: Int = 1) {
             .putString("meal_plan", answers.mealPlan)
             .putString("allergies", answers.allergies.joinToString(", "))
             .apply()
+        if (!context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .contains("starting_weight_kg")
+        ) {
+            setStartingWeight(context, answers.weightKg)
+        }
         appendWeightEntry(context, answers.weightKg)
         SupabaseSync.pushAll(context)
         onFinished()

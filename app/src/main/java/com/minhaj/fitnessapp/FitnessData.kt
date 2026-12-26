@@ -25,7 +25,8 @@ data class UserProfile(
     val level: String,
     val frequency: Int,
     val durationMin: Int,
-    val mealPlan: String
+    val mealPlan: String,
+    val startingWeightKg: Int = weightKg
 ) {
     val age: Int get() = ageFromDob(dob)
 }
@@ -42,7 +43,10 @@ fun loadUserProfile(context: Context): UserProfile {
         level = prefs.getString("level", "Intermediate") ?: "Intermediate",
         frequency = prefs.getInt("frequency", 4),
         durationMin = prefs.getInt("duration_min", 40),
-        mealPlan = prefs.getString("meal_plan", "Everyday Balance") ?: "Everyday Balance"
+        mealPlan = prefs.getString("meal_plan", "Everyday Balance") ?: "Everyday Balance",
+        startingWeightKg = prefs.getInt(
+            "starting_weight_kg", prefs.getInt("weight_kg", 72)
+        )
     )
 }
 
@@ -311,5 +315,39 @@ fun appendWeightEntry(context: Context, kg: Int, today: LocalDate = LocalDate.no
     val entries = loadWeightLog(context)
         .filter { it.date != today } + WeightEntry(today, kg)
     saveWeightLog(context, entries.sortedBy { it.date })
+    SupabaseSync.pushAll(context)
+}
+
+/**
+ * Starting ("Input weight") = first-ever input/onboarding weight, kept
+ * separate from current weight_kg. Local-only (no Supabase column yet).
+ * For existing users it is derived once from the earliest weight-log entry.
+ */
+fun ensureStartingWeight(context: Context): Int {
+    val prefs = context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
+    if (prefs.contains("starting_weight_kg")) {
+        return prefs.getInt("starting_weight_kg", prefs.getInt("weight_kg", 72))
+    }
+    val startKg = loadWeightLog(context).firstOrNull()?.kg
+        ?: prefs.getInt("weight_kg", 72)
+    prefs.edit().putInt("starting_weight_kg", startKg).apply()
+    return startKg
+}
+
+fun setStartingWeight(context: Context, kg: Int) {
+    context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
+        .edit().putInt("starting_weight_kg", kg).apply()
+}
+
+/**
+ * Record a new current weight: starting weight is set only if never set
+ * (first input), current weight + weight log + Profile all update, and
+ * Supabase profiles.weight_kg syncs as the current weight.
+ */
+fun recordCurrentWeight(context: Context, kg: Int) {
+    ensureStartingWeight(context)
+    context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
+        .edit().putInt("weight_kg", kg).apply()
+    appendWeightEntry(context, kg)
     SupabaseSync.pushAll(context)
 }

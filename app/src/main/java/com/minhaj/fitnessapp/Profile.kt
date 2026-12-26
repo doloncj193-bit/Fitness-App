@@ -114,7 +114,7 @@ private val PAllergyOptions = listOf(
 private enum class PRoute {
     Main, Personal, FitnessGoals, Progress, WorkoutPrefs, MealPrefs,
     Settings, Notifications, Units, Privacy, Help,
-    EditProfile, EditGender, EditDob, EditHeight, EditWeight,
+    EditProfile, EditGender, EditDob, EditHeight, EditWeight, EditStartingWeight,
     EditGoal, EditTarget, EditLevel, EditLocation, EditFrequency,
     EditDuration, EditMealPlan, EditAllergies
 }
@@ -126,6 +126,7 @@ private class PData {
     var dob by mutableStateOf("22 Jun 1998")
     var heightCm by mutableIntStateOf(178)
     var weightKg by mutableIntStateOf(72)
+    var startingWeightKg by mutableIntStateOf(72)
     var goal by mutableStateOf("Build muscle")
     var targetKg by mutableIntStateOf(76)
     var level by mutableStateOf("Intermediate")
@@ -141,6 +142,7 @@ private class PData {
         dob = prefs.getString("dob", "22 Jun 1998") ?: "22 Jun 1998"
         heightCm = prefs.getInt("height_cm", 178)
         weightKg = prefs.getInt("weight_kg", 72)
+        startingWeightKg = prefs.getInt("starting_weight_kg", weightKg)
         goal = prefs.getString("goal", "Build muscle") ?: "Build muscle"
         targetKg = prefs.getInt("target_kg", 76)
         level = prefs.getString("level", "Intermediate") ?: "Intermediate"
@@ -228,7 +230,10 @@ fun ProfileFlow(
     val settingsPrefs = remember {
         context.getSharedPreferences(P_SETTINGS_PREFS, Context.MODE_PRIVATE)
     }
-    val data = remember { PData().apply { load(prefs) } }
+    val data = remember {
+        ensureStartingWeight(context)
+        PData().apply { load(prefs) }
+    }
     val settings = remember { PSettings().apply { load(settingsPrefs) } }
     var stack by remember { mutableStateOf(listOf(PRoute.Main)) }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -381,13 +386,25 @@ fun ProfileFlow(
         PRoute.EditWeight -> PEditWeightScreen(
             title = "Current weight",
             question = "What do you weigh?",
-            subtitle = "Your current weight is your starting point.",
+            subtitle = "Updates your profile, goal progress and nutrition.",
             initialKg = data.weightKg,
             initialUnit = settings.weightUnit,
             onBack = { pop() },
             onDone = { kg ->
-                appendWeightEntry(context, kg)
+                recordCurrentWeight(context, kg)
                 saveAndPop { e -> e.putInt("weight_kg", kg) }
+            }
+        )
+        PRoute.EditStartingWeight -> PEditWeightScreen(
+            title = "Input weight",
+            question = "What was your starting weight?",
+            subtitle = "Your first input weight. Goal progress is measured from here.",
+            initialKg = data.startingWeightKg,
+            initialUnit = settings.weightUnit,
+            onBack = { pop() },
+            onDone = { kg ->
+                setStartingWeight(context, kg)
+                saveAndPop { e -> e.putInt("starting_weight_kg", kg) }
             }
         )
         PRoute.EditGoal -> PEditOptionsScreen(
@@ -1183,6 +1200,10 @@ private fun PPersonalScreen(
             PValueRow("Date of birth", data.dob) { onOpen(PRoute.EditDob) }
             PDivider(startInset = 12)
             PValueRow("Height", pHeightText(data, settings)) { onOpen(PRoute.EditHeight) }
+            PDivider(startInset = 12)
+            PValueRow("Input weight", pWeightText(data.startingWeightKg, settings)) {
+                onOpen(PRoute.EditStartingWeight)
+            }
             PDivider(startInset = 12)
             PValueRow("Current weight", pWeightText(data.weightKg, settings)) {
                 onOpen(PRoute.EditWeight)
