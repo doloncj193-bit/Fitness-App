@@ -45,6 +45,7 @@ object SupabaseSync {
         val user = json.optJSONObject("user")
         context.getSharedPreferences(SB_AUTH_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("logged_in", true)
+            .putBoolean("explicit_logout", false)
             .putString("access_token", json.optString("access_token"))
             .putString("refresh_token", json.optString("refresh_token"))
             .putString("user_id", user?.optString("id") ?: "")
@@ -59,6 +60,7 @@ object SupabaseSync {
     fun clearSession(context: Context) {
         context.getSharedPreferences(SB_AUTH_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("logged_in", false)
+            .putBoolean("explicit_logout", true)
             .remove("access_token")
             .remove("refresh_token")
             .remove("user_id")
@@ -82,79 +84,6 @@ object SupabaseSync {
             }.start()
         }
     }
-
-    // ---- Email + password auth ----
-
-    fun signUp(
-        context: Context,
-        email: String,
-        password: String,
-        onResult: (Boolean, String?) -> Unit
-    ) = authRequest(context, "/auth/v1/signup", email, password, true, onResult)
-
-    fun signIn(
-        context: Context,
-        email: String,
-        password: String,
-        onResult: (Boolean, String?) -> Unit
-    ) = authRequest(
-        context, "/auth/v1/token?grant_type=password", email, password, false, onResult
-    )
-
-    private fun authRequest(
-        context: Context,
-        path: String,
-        email: String,
-        password: String,
-        isSignUp: Boolean,
-        onResult: (Boolean, String?) -> Unit
-    ) {
-        Thread {
-            val (code, body) = runCatching {
-                request(
-                    "POST", path,
-                    JSONObject().put("email", email).put("password", password)
-                )
-            }.getOrElse { -1 to "" }
-            if (code in 200..299) {
-                val json = runCatching { JSONObject(body) }.getOrNull()
-                if (json != null && json.optString("access_token").isNotBlank()) {
-                    saveSession(context, json)
-                    // Pull + merge server data, then push local data up,
-                    // before the UI moves on (so onboarding state is right).
-                    runCatching { pullAndMerge(context) }
-                    runCatching { pushAllNow(context) }
-                    postToMain { onResult(true, null) }
-                    return@Thread
-                }
-                // Signup succeeded but no session: email confirmation is on.
-                postToMain {
-                    onResult(
-                        false,
-                        "Account created, but email confirmation is still on. " +
-                            "Check your inbox to confirm, or turn off " +
-                            "\"Confirm email\" in Supabase Authentication settings."
-                    )
-                }
-                return@Thread
-            }
-            postToMain {
-                onResult(
-                    false,
-                    if (code == -1) {
-                        "No connection. Check your internet and try again."
-                    } else {
-                        friendlyError(
-                            body,
-                            if (isSignUp) "Could not create the account."
-                            else "Could not log in. Check your email and password."
-                        )
-                    }
-                )
-            }
-        }.start()
-    }
-
 
     // ---- Google OAuth (browser + deep-link callback) ----
 
@@ -238,7 +167,7 @@ object SupabaseSync {
             "Google sign-in was cancelled."
         error.contains("provider", ignoreCase = true) &&
             error.contains("not enabled", ignoreCase = true) ->
-            "Google sign-in is not enabled yet. Use your email for now."
+            "Google sign-in is not enabled yet. Please try again later."
         else -> "Google sign-in failed: $error"
     }
 
@@ -629,33 +558,6 @@ object SupabaseSync {
         }
     }
 
-    private fun friendlyError(body: String, fallback: String): String {
-        val json = runCatching { JSONObject(body) }.getOrNull() ?: return fallback
-        val message = listOf("msg", "message", "error_description", "error")
-            .firstNotNullOfOrNull { key ->
-                json.optString(key).takeIf { it.isNotBlank() }
-            } ?: return fallback
-        return when {
-            message.contains("invalid login credentials", ignoreCase = true) ->
-                "Wrong email or password. Try again."
-            message.contains("already registered", ignoreCase = true) ||
-                message.contains("already exists", ignoreCase = true) ->
-                "This email already has an account. Log in instead."
-            message.contains("password", ignoreCase = true) &&
-                (message.contains("least", ignoreCase = true) ||
-                    message.contains("weak", ignoreCase = true) ||
-                    message.contains("short", ignoreCase = true)) ->
-                "Password is too weak. Use at least 6 characters."
-            message.contains("email not confirmed", ignoreCase = true) ->
-                "Email not confirmed yet. Check your inbox, or turn off " +
-                    "\"Confirm email\" in Supabase Authentication settings."
-            message.contains("rate", ignoreCase = true) ->
-                "Too many attempts. Wait a minute and try again."
-            message.contains("signups not allowed", ignoreCase = true) ->
-                "No account found for this email. Sign up first."
-            else -> message
-        }
-    }
 
     private fun postToMain(block: () -> Unit) {
         Handler(Looper.getMainLooper()).post(block)
