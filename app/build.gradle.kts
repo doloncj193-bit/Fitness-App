@@ -12,8 +12,8 @@ android {
         applicationId = "com.minhaj.fitnessapp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 39
-        versionName = "5.6"
+        versionCode = 40
+        versionName = "5.7"
     }
 
     signingConfigs {

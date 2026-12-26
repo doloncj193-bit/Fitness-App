@@ -727,13 +727,13 @@ private fun MacroRow(label: String, value: String, color: Color, fraction: Float
 }
 
 @Composable
-private fun OutlineActionButton(text: String) {
+private fun OutlineActionButton(text: String, onClick: () -> Unit = {}) {
     Box(
         modifier = Modifier
             .height(32.dp)
             .clip(RoundedCornerShape(8.dp))
             .border(1.dp, PrimaryPressed, RoundedCornerShape(8.dp))
-            .clickable { }
+            .clickable { onClick() }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1279,20 +1279,7 @@ private fun GoalProgressCard(goal: Goal, profile: UserProfile, onWeightSaved: ()
                 letterSpacing = (-0.16).sp,
                 modifier = Modifier.weight(1f)
             )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Primary)
-                    .clickable { showWeightDialog = true }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Text(
-                    text = "Input current weight",
-                    color = Color(0xFF041012),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            OutlineActionButton(text = "Input current weight  ›", onClick = { showWeightDialog = true })
         }
         Spacer(Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
