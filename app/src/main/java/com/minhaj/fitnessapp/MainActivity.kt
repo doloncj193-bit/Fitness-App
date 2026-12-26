@@ -307,6 +307,8 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
             )
             Spacer(Modifier.height(12.dp))
             GoalProgressCard(goal = selectedGoal, profile = profile)
+            // Next meal section temporarily hidden at Minhaj's request (2026-12-26).
+            if (false) {
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -341,6 +343,7 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
                         }
                     )
                 }
+            }
             }
             }
             }
