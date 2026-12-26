@@ -240,7 +240,9 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
     }
     // Real local data, re-read after Profile edits / tab changes.
     val profile = remember(goalRefresh, selectedTab) { loadUserProfile(context) }
-    val nutrition = remember(profile) { computeNutrition(profile) }
+    val nutrition = remember(profile) {
+        computeNutrition(profile, loadNutritionConfig(context))
+    }
     val todayWorkout = remember(profile) { todaysSuggestedWorkout(profile.frequency) }
     var completedMeals by remember {
         mutableStateOf(loadCompletedMeals(context))

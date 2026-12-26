@@ -57,6 +57,34 @@ fun ageFromDob(dob: String, today: LocalDate = LocalDate.now()): Int {
 
 // ---- Nutrition engine ----
 
+/**
+ * Admin-configurable calorie adjustments (Supabase app_config, cached in
+ * the "app_config" SharedPreferences). Defaults apply offline / logged out.
+ */
+data class NutritionConfig(
+    val weightLossDeficit: Int = 750,
+    val muscleGainSurplus: Int = 300,
+    val weightGainSurplus: Int = 300,
+    val minCalories: Int = 1200
+) {
+    companion object {
+        @Volatile var current: NutritionConfig = NutritionConfig()
+    }
+}
+
+/** Load cached admin config into [NutritionConfig.current]; returns it. */
+fun loadNutritionConfig(context: Context): NutritionConfig {
+    val prefs = context.getSharedPreferences("app_config", Context.MODE_PRIVATE)
+    val cfg = NutritionConfig(
+        weightLossDeficit = prefs.getInt("weight_loss_deficit", 750).coerceIn(0, 2000),
+        muscleGainSurplus = prefs.getInt("muscle_gain_surplus", 300).coerceIn(0, 2000),
+        weightGainSurplus = prefs.getInt("weight_gain_surplus", 300).coerceIn(0, 2000),
+        minCalories = prefs.getInt("min_calories", 1200).coerceIn(800, 4000)
+    )
+    NutritionConfig.current = cfg
+    return cfg
+}
+
 data class NutritionPlan(
     val bmr: Int,
     val tdee: Int,
@@ -68,11 +96,15 @@ data class NutritionPlan(
 
 /**
  * BMR via Mifflin-St Jeor, TDEE from weekly workout frequency, then a goal
- * adjustment (lose -500, gain/muscle +300, maintain 0, floor 1200 kcal).
+ * adjustment from admin config (default lose -750, gain/muscle +300,
+ * maintain 0, floor 1200 kcal).
  * Protein is set per kg of body weight by goal, fat is 25% of calories and
  * carbs take the remainder.
  */
-fun computeNutrition(profile: UserProfile): NutritionPlan {
+fun computeNutrition(
+    profile: UserProfile,
+    config: NutritionConfig = NutritionConfig.current
+): NutritionPlan {
     val sexConstant = when (profile.gender) {
         "Male" -> 5.0
         "Female" -> -161.0
@@ -91,11 +123,12 @@ fun computeNutrition(profile: UserProfile): NutritionPlan {
     val tdee = bmr * activityFactor
 
     val adjustment = when (profile.goal) {
-        "Lose weight" -> -500
-        "Gain weight", "Build muscle" -> 300
+        "Lose weight" -> -config.weightLossDeficit
+        "Gain weight" -> config.weightGainSurplus
+        "Build muscle" -> config.muscleGainSurplus
         else -> 0 // Maintain weight
     }
-    val calorieGoal = max(1200, (tdee + adjustment).roundToInt())
+    val calorieGoal = max(config.minCalories, (tdee + adjustment).roundToInt())
 
     val proteinPerKg = when (profile.goal) {
         "Lose weight" -> 2.0

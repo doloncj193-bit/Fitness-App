@@ -177,7 +177,10 @@ object SupabaseSync {
     fun pushAll(context: Context) {
         if (!hasSession(context)) return
         val appContext = context.applicationContext
-        Thread { runCatching { pushAllNow(appContext) } }.start()
+        Thread {
+            runCatching { fetchAppConfig(appContext) }
+            runCatching { pushAllNow(appContext) }
+        }.start()
     }
 
     /** Retry sync on launch: pull + merge, then push. */
@@ -185,6 +188,7 @@ object SupabaseSync {
         if (!hasSession(context)) return
         val appContext = context.applicationContext
         Thread {
+            runCatching { fetchAppConfig(appContext) }
             runCatching { pullAndMerge(appContext) }
             runCatching { pushAllNow(appContext) }
         }.start()
@@ -281,6 +285,24 @@ object SupabaseSync {
         prefs.getString("meal_plan", null)?.let { json.put("meal_plan", it) }
         prefs.getString("allergies", null)?.let { json.put("allergies", it) }
         return json
+    }
+
+    /** Fetch admin-managed app_config (calorie deficit/surplus) and cache it. */
+    private fun fetchAppConfig(context: Context) {
+        val rows = select(context, "app_config", "key=in.(weight_loss_deficit," +
+            "muscle_gain_surplus,weight_gain_surplus,min_calories)") ?: return
+        val editor = context.getSharedPreferences("app_config", Context.MODE_PRIVATE).edit()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val key = row.optString("key")
+            val value = row.optString("value").trim().toIntOrNull() ?: continue
+            if (key in setOf("weight_loss_deficit", "muscle_gain_surplus",
+                    "weight_gain_surplus", "min_calories")) {
+                editor.putInt(key, value)
+            }
+        }
+        editor.apply()
+        loadNutritionConfig(context)
     }
 
     // ---- Pull + merge (server wins for profile, logs union by date) ----
