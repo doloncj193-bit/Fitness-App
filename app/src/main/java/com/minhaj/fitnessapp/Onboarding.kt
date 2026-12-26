@@ -85,10 +85,10 @@ private class Answers {
     var birthYear by mutableIntStateOf(1998)
     var heightCm by mutableIntStateOf(178)
     var heightUnit by mutableStateOf("cm")
-    var weightKg by mutableIntStateOf(72)
+    var weightKg by mutableStateOf(72f)
     var weightUnit by mutableStateOf("kg")
     var goal by mutableStateOf("Build muscle")
-    var targetKg by mutableIntStateOf(76)
+    var targetKg by mutableStateOf(76f)
     var targetUnit by mutableStateOf("kg")
     var level by mutableStateOf("Intermediate")
     var location by mutableStateOf("Both")
@@ -132,10 +132,10 @@ fun OnboardingFlow(onFinished: () -> Unit, startStep: Int = 1) {
                 "${answers.birthDay} ${MonthNames[answers.birthMonth - 1]} ${answers.birthYear}"
             )
             .putInt("height_cm", answers.heightCm)
-            .putInt("weight_kg", answers.weightKg)
+            .putFloat("weight_kg", answers.weightKg)
             .putString("goal", answers.goal)
             .putString("home_goal", homeGoal)
-            .putInt("target_kg", answers.targetKg)
+            .putFloat("target_kg", answers.targetKg)
             .putString("level", answers.level)
             .putString("location", answers.location)
             .putInt("frequency", answers.frequency)
@@ -363,16 +363,16 @@ fun OnboardingFlow(onFinished: () -> Unit, startStep: Int = 1) {
                 )
                 5 -> MeasurePicker(
                     valueText = if (answers.weightUnit == "kg") {
-                        "${answers.weightKg}"
+                        formatKg(answers.weightKg)
                     } else {
-                        "${(answers.weightKg * 2.20462).roundToInt()}"
+                        formatKg(answers.weightKg * 2.20462f)
                     },
                     unit = answers.weightUnit,
                     units = listOf("kg", "lbs"),
                     onUnitChange = { answers.weightUnit = it },
-                    sliderValue = answers.weightKg.toFloat(),
+                    sliderValue = answers.weightKg,
                     sliderRange = 35f..200f,
-                    onValueChange = { answers.weightKg = it.roundToInt() }
+                    onValueChange = { answers.weightKg = roundKg(it) }
                 )
                 6 -> OptionList(
                     options = listOf(
@@ -386,16 +386,16 @@ fun OnboardingFlow(onFinished: () -> Unit, startStep: Int = 1) {
                 )
                 7 -> MeasurePicker(
                     valueText = if (answers.targetUnit == "kg") {
-                        "${answers.targetKg}"
+                        formatKg(answers.targetKg)
                     } else {
-                        "${(answers.targetKg * 2.20462).roundToInt()}"
+                        formatKg(answers.targetKg * 2.20462f)
                     },
                     unit = answers.targetUnit,
                     units = listOf("kg", "lbs"),
                     onUnitChange = { answers.targetUnit = it },
-                    sliderValue = answers.targetKg.toFloat(),
+                    sliderValue = answers.targetKg,
                     sliderRange = 35f..200f,
-                    onValueChange = { answers.targetKg = it.roundToInt() }
+                    onValueChange = { answers.targetKg = roundKg(it) }
                 )
                 8 -> OptionList(
                     options = listOf(
@@ -1061,11 +1061,11 @@ private fun SummaryList(answers: Answers, onEditStep: (Int) -> Unit) {
                 3
             ),
             Triple("Height", "${answers.heightCm} cm", 4),
-            Triple("Current weight", "${answers.weightKg} kg", 5)
+            Triple("Current weight", "${formatKg(answers.weightKg)} kg", 5)
         ),
         "Workout plan" to listOf(
             Triple("Fitness goal", answers.goal, 6),
-            Triple("Target weight", "${answers.targetKg} kg", 7),
+            Triple("Target weight", "${formatKg(answers.targetKg)} kg", 7),
             Triple("Fitness level", answers.level, 8),
             Triple("Workout location", answers.location, 9),
             Triple("Frequency", "${answers.frequency} days / week", 10),

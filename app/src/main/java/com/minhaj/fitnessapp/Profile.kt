@@ -125,10 +125,10 @@ private class PData {
     var gender by mutableStateOf("Male")
     var dob by mutableStateOf("22 Jun 1998")
     var heightCm by mutableIntStateOf(178)
-    var weightKg by mutableIntStateOf(72)
-    var startingWeightKg by mutableIntStateOf(72)
+    var weightKg by mutableStateOf(72f)
+    var startingWeightKg by mutableStateOf(72f)
     var goal by mutableStateOf("Build muscle")
-    var targetKg by mutableIntStateOf(76)
+    var targetKg by mutableStateOf(76f)
     var level by mutableStateOf("Intermediate")
     var location by mutableStateOf("Both")
     var frequency by mutableIntStateOf(4)
@@ -141,10 +141,10 @@ private class PData {
         gender = prefs.getString("gender", "Male") ?: "Male"
         dob = prefs.getString("dob", "22 Jun 1998") ?: "22 Jun 1998"
         heightCm = prefs.getInt("height_cm", 178)
-        weightKg = prefs.getInt("weight_kg", 72)
-        startingWeightKg = prefs.getInt("starting_weight_kg", weightKg)
+        weightKg = prefs.getWeightKg("weight_kg", 72f)
+        startingWeightKg = prefs.getWeightKg("starting_weight_kg", weightKg)
         goal = prefs.getString("goal", "Build muscle") ?: "Build muscle"
-        targetKg = prefs.getInt("target_kg", 76)
+        targetKg = prefs.getWeightKg("target_kg", 76f)
         level = prefs.getString("level", "Intermediate") ?: "Intermediate"
         location = prefs.getString("location", "Both") ?: "Both"
         frequency = prefs.getInt("frequency", 4)
@@ -191,13 +191,13 @@ private fun pFtText(heightCm: Int): String {
     return "${totalInches / 12}' ${totalInches % 12}\""
 }
 
-private fun pLbs(kg: Int): Int = (kg * 2.20462).roundToInt()
+private fun pLbs(kg: Float): String = formatKg(kg * 2.20462f)
 
 private fun pHeightText(data: PData, settings: PSettings): String =
     if (settings.heightUnit == "ft") pFtText(data.heightCm) else "${data.heightCm} cm"
 
-private fun pWeightText(kg: Int, settings: PSettings): String =
-    if (settings.weightUnit == "lbs") "${pLbs(kg)} lbs" else "$kg kg"
+private fun pWeightText(kg: Float, settings: PSettings): String =
+    if (settings.weightUnit == "lbs") "${pLbs(kg)} lbs" else "${formatKg(kg)} kg"
 
 private fun pCalorieGoal(data: PData): Int = computeNutrition(
     UserProfile(
@@ -392,7 +392,7 @@ fun ProfileFlow(
             onBack = { pop() },
             onDone = { kg ->
                 recordCurrentWeight(context, kg)
-                saveAndPop { e -> e.putInt("weight_kg", kg) }
+                saveAndPop { e -> e.putFloat("weight_kg", kg) }
             }
         )
         PRoute.EditStartingWeight -> PEditWeightScreen(
@@ -404,7 +404,7 @@ fun ProfileFlow(
             onBack = { pop() },
             onDone = { kg ->
                 setStartingWeight(context, kg)
-                saveAndPop { e -> e.putInt("starting_weight_kg", kg) }
+                saveAndPop { e -> e.putFloat("starting_weight_kg", kg) }
             }
         )
         PRoute.EditGoal -> PEditOptionsScreen(
@@ -433,7 +433,7 @@ fun ProfileFlow(
             initialKg = data.targetKg,
             initialUnit = settings.weightUnit,
             onBack = { pop() },
-            onDone = { saveAndPop { e -> e.putInt("target_kg", it) } }
+            onDone = { saveAndPop { e -> e.putFloat("target_kg", it) } }
         )
         PRoute.EditLevel -> PEditOptionsScreen(
             title = "Fitness level",
@@ -1407,7 +1407,7 @@ private fun PProgressScreen(data: PData, onBack: () -> Unit) {
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "${data.weightKg} kg",
+                            text = "${formatKg(data.weightKg)} kg",
                             color = Color.White,
                             fontSize = 20.sp,
                             lineHeight = 26.sp,
@@ -1415,8 +1415,8 @@ private fun PProgressScreen(data: PData, onBack: () -> Unit) {
                         )
                         Text(
                             text = when {
-                                weightDelta > 0 -> "+$weightDelta kg"
-                                weightDelta < 0 -> "$weightDelta kg"
+                                weightDelta > 0f -> "+${formatKg(weightDelta)} kg"
+                                weightDelta < 0f -> "-${formatKg(-weightDelta)} kg"
                                 else -> "0 kg"
                             },
                             color = PPrimary,
@@ -1527,9 +1527,9 @@ private fun pChartLabels(entries: List<WeightEntry>): List<String> {
 private fun PWeightChart(entries: List<WeightEntry>) {
     // Real logged weights; a single entry draws as a flat line.
     val values = if (entries.size >= 2) {
-        entries.map { it.kg.toFloat() }
+        entries.map { it.kg }
     } else {
-        val kg = entries.firstOrNull()?.kg?.toFloat() ?: 0f
+        val kg = entries.firstOrNull()?.kg ?: 0f
         listOf(kg, kg)
     }
     Canvas(
@@ -2555,10 +2555,10 @@ private fun PEditWeightScreen(
     title: String,
     question: String,
     subtitle: String,
-    initialKg: Int,
+    initialKg: Float,
     initialUnit: String,
     onBack: () -> Unit,
-    onDone: (Int) -> Unit
+    onDone: (Float) -> Unit
 ) {
     var kg by remember { mutableStateOf(initialKg.toDouble()) }
     var unit by remember { mutableStateOf(initialUnit) }
@@ -2566,26 +2566,26 @@ private fun PEditWeightScreen(
         title = title,
         onBack = onBack,
         doneText = "Done",
-        onDone = { onDone(kg.roundToInt().coerceIn(35, 200)) }
+        onDone = { onDone(roundKg(kg.toFloat()).coerceIn(35f, 200f)) }
     ) {
         PEditHeader(question = question, subtitle = subtitle)
         PMeasurePicker(
             valueText = if (unit == "kg") {
-                "${kg.roundToInt()}"
+                formatKg(kg.toFloat())
             } else {
-                "${(kg * 2.20462).roundToInt()}"
+                formatKg((kg * 2.20462).toFloat())
             },
             unit = unit,
             units = listOf("kg", "lbs"),
             onUnitChange = { unit = it },
             sliderValue = kg.toFloat(),
             sliderRange = 35f..200f,
-            stepLabel = "±1",
+            stepLabel = "±0.1",
             onStep = { dir ->
-                val step = if (unit == "kg") 1.0 else 0.453592
+                val step = if (unit == "kg") 0.1 else 0.0453592
                 kg = (kg + dir * step).coerceIn(35.0, 200.0)
             },
-            onSliderChange = { kg = it.toDouble() }
+            onSliderChange = { kg = roundKg(it).toDouble() }
         )
     }
 }

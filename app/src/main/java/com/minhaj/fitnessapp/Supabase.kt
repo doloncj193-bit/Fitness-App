@@ -207,7 +207,7 @@ object SupabaseSync {
                 JSONObject()
                     .put("user_id", userId)
                     .put("log_date", entry.date.toString())
-                    .put("weight_kg", entry.kg)
+                    .put("weight_kg", roundKg(entry.kg).toDouble())
             )
         }
         if (weightRows.length() > 0) {
@@ -273,9 +273,9 @@ object SupabaseSync {
             }.getOrNull()?.let { json.put("dob", it.toString()) }
         }
         if (prefs.contains("height_cm")) json.put("height_cm", prefs.getInt("height_cm", 178))
-        if (prefs.contains("weight_kg")) json.put("weight_kg", prefs.getInt("weight_kg", 72))
+        if (prefs.contains("weight_kg")) json.put("weight_kg", prefs.getWeightKg("weight_kg", 72f).toDouble())
         prefs.getString("goal", null)?.let { json.put("goal", it) }
-        if (prefs.contains("target_kg")) json.put("target_kg", prefs.getInt("target_kg", 76))
+        if (prefs.contains("target_kg")) json.put("target_kg", prefs.getWeightKg("target_kg", 76f).toDouble())
         prefs.getString("level", null)?.let { json.put("fitness_level", it) }
         prefs.getString("location", null)?.let { json.put("workout_location", it) }
         if (prefs.contains("frequency")) json.put("frequency", prefs.getInt("frequency", 4))
@@ -334,11 +334,11 @@ object SupabaseSync {
             }
             int("height_cm", "height_cm")
             if (!row.isNull("weight_kg")) {
-                editor.putInt("weight_kg", row.optDouble("weight_kg").toInt())
+                editor.putFloat("weight_kg", roundKg(row.optDouble("weight_kg").toFloat()))
             }
             str("goal", "goal")
             if (!row.isNull("target_kg")) {
-                editor.putInt("target_kg", row.optDouble("target_kg").toInt())
+                editor.putFloat("target_kg", roundKg(row.optDouble("target_kg").toFloat()))
             }
             str("fitness_level", "level")
             str("workout_location", "location")
@@ -372,7 +372,7 @@ object SupabaseSync {
                 val date = runCatching {
                     LocalDate.parse(row.optString("log_date"))
                 }.getOrNull() ?: continue
-                merged[date] = WeightEntry(date, row.optDouble("weight_kg").toInt())
+                merged[date] = WeightEntry(date, roundKg(row.optDouble("weight_kg").toFloat()))
             }
             saveWeightLogEntries(context, merged.values.sortedBy { it.date })
         }

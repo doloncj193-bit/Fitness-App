@@ -308,12 +308,12 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
                 }
             )
             Spacer(Modifier.height(12.dp))
+            GoalProgressCard(goal = selectedGoal, profile = profile, onWeightSaved = { goalRefresh++ })
+            Spacer(Modifier.height(12.dp))
             NutritionCard(
                 plan = nutrition,
                 completedMeals = completedMeals
             )
-            Spacer(Modifier.height(12.dp))
-            GoalProgressCard(goal = selectedGoal, profile = profile, onWeightSaved = { goalRefresh++ })
             // Next meal section temporarily hidden at Minhaj's request (2026-12-26).
             if (false) {
             Spacer(Modifier.height(12.dp))
@@ -1183,19 +1183,19 @@ private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress
                 val total = startKg - targetKg
                 val remaining = currentKg - targetKg
                 GoalProgress(
-                    title = "$startKg kg → $targetKg kg",
+                    title = "${formatKg(startKg)} kg → ${formatKg(targetKg)} kg",
                     detail = when {
-                        remaining > 0 -> "$remaining kg to go"
-                        remaining == 0 -> "Target reached 🎉"
-                        else -> "${-remaining} kg past target"
+                        remaining > 0f -> "${formatKg(remaining)} kg to go"
+                        remaining == 0f -> "Target reached 🎉"
+                        else -> "${formatKg(-remaining)} kg past target"
                     },
                     subDetail = when {
-                        lost > 0 -> "Current $currentKg kg · $lost kg lost"
-                        lost < 0 -> "Current $currentKg kg · ${-lost} kg gained"
-                        else -> "Current $currentKg kg · Just started"
+                        lost > 0f -> "Current ${formatKg(currentKg)} kg · ${formatKg(lost)} kg lost"
+                        lost < 0f -> "Current ${formatKg(currentKg)} kg · ${formatKg(-lost)} kg gained"
+                        else -> "Current ${formatKg(currentKg)} kg · Just started"
                     },
                     fraction = when {
-                        total > 0 -> lost.toFloat() / total
+                        total > 0f -> lost / total
                         currentKg <= targetKg -> 1f
                         else -> 0f
                     }.coerceIn(0f, 1f)
@@ -1206,19 +1206,19 @@ private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress
                 val total = targetKg - startKg
                 val remaining = targetKg - currentKg
                 GoalProgress(
-                    title = "$startKg kg → $targetKg kg",
+                    title = "${formatKg(startKg)} kg → ${formatKg(targetKg)} kg",
                     detail = when {
-                        remaining > 0 -> "$remaining kg to go"
-                        remaining == 0 -> "Target reached 🎉"
-                        else -> "${-remaining} kg past target"
+                        remaining > 0f -> "${formatKg(remaining)} kg to go"
+                        remaining == 0f -> "Target reached 🎉"
+                        else -> "${formatKg(-remaining)} kg past target"
                     },
                     subDetail = when {
-                        gained > 0 -> "Current $currentKg kg · $gained kg gained"
-                        gained < 0 -> "Current $currentKg kg · ${-gained} kg lost"
-                        else -> "Current $currentKg kg · Just started"
+                        gained > 0f -> "Current ${formatKg(currentKg)} kg · ${formatKg(gained)} kg gained"
+                        gained < 0f -> "Current ${formatKg(currentKg)} kg · ${formatKg(-gained)} kg lost"
+                        else -> "Current ${formatKg(currentKg)} kg · Just started"
                     },
                     fraction = when {
-                        total > 0 -> gained.toFloat() / total
+                        total > 0f -> gained / total
                         currentKg >= targetKg -> 1f
                         else -> 0f
                     }.coerceIn(0f, 1f)
@@ -1231,7 +1231,7 @@ private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress
                 GoalProgress(
                     title = "Weekly Workouts",
                     detail = "$done/${profile.frequency} completed",
-                    subDetail = "Current $currentKg kg",
+                    subDetail = "Current ${formatKg(currentKg)} kg",
                     fraction = if (profile.frequency > 0) {
                         done.toFloat() / profile.frequency
                     } else {
@@ -1242,10 +1242,10 @@ private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress
             else -> { // Maintain Weight: full inside a ±2 kg range of target
                 val diff = kotlin.math.abs(currentKg - targetKg)
                 GoalProgress(
-                    title = "$startKg kg → $targetKg kg",
-                    detail = if (diff <= 2) "On target" else "$diff kg from target",
-                    subDetail = "Current $currentKg kg · Target ${targetKg - 2}–${targetKg + 2} kg",
-                    fraction = (1f - (diff - 2).coerceAtLeast(0) / 10f).coerceIn(0f, 1f)
+                    title = "${formatKg(startKg)} kg → ${formatKg(targetKg)} kg",
+                    detail = if (diff <= 2f) "On target" else "${formatKg(diff)} kg from target",
+                    subDetail = "Current ${formatKg(currentKg)} kg · Target ${formatKg(targetKg - 2f)}–${formatKg(targetKg + 2f)} kg",
+                    fraction = (1f - (diff - 2f).coerceAtLeast(0f) / 10f).coerceIn(0f, 1f)
                 )
             }
         }
@@ -1343,8 +1343,8 @@ private fun GoalProgressCard(goal: Goal, profile: UserProfile, onWeightSaved: ()
 }
 
 @Composable
-private fun WeightInputDialog(initialKg: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
-    var text by remember { mutableStateOf(initialKg.toString()) }
+private fun WeightInputDialog(initialKg: Float, onDismiss: () -> Unit, onSave: (Float) -> Unit) {
+    var text by remember { mutableStateOf(formatKg(initialKg)) }
     val parsed = text.toDoubleOrNull()
     val valid = parsed != null && parsed in 30.0..300.0
     fun step(delta: Double) {
@@ -1402,7 +1402,7 @@ private fun WeightInputDialog(initialKg: Int, onDismiss: () -> Unit, onSave: (In
         confirmButton = {
             TextButton(
                 enabled = valid,
-                onClick = { parsed?.let { onSave(it.roundToInt()) } }
+                onClick = { parsed?.let { onSave(roundKg(it.toFloat())) } }
             ) { Text("Save", color = if (valid) Primary else TextSecondary, fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = {

@@ -1,6 +1,7 @@
 package com.minhaj.fitnessapp
 
 import android.content.Context
+import android.content.SharedPreferences
 import java.time.LocalDate
 import java.time.Period
 import java.time.format.DateTimeFormatter
@@ -19,14 +20,14 @@ data class UserProfile(
     val gender: String,
     val dob: String,
     val heightCm: Int,
-    val weightKg: Int,
+    val weightKg: Float,
     val goal: String,
-    val targetKg: Int,
+    val targetKg: Float,
     val level: String,
     val frequency: Int,
     val durationMin: Int,
     val mealPlan: String,
-    val startingWeightKg: Int = weightKg
+    val startingWeightKg: Float = weightKg
 ) {
     val age: Int get() = ageFromDob(dob)
 }
@@ -37,17 +38,38 @@ fun loadUserProfile(context: Context): UserProfile {
         gender = prefs.getString("gender", "Male") ?: "Male",
         dob = prefs.getString("dob", "22 Jun 1998") ?: "22 Jun 1998",
         heightCm = prefs.getInt("height_cm", 178),
-        weightKg = prefs.getInt("weight_kg", 72),
+        weightKg = prefs.getWeightKg("weight_kg", 72f),
         goal = prefs.getString("goal", "Build muscle") ?: "Build muscle",
-        targetKg = prefs.getInt("target_kg", 76),
+        targetKg = prefs.getWeightKg("target_kg", 76f),
         level = prefs.getString("level", "Intermediate") ?: "Intermediate",
         frequency = prefs.getInt("frequency", 4),
         durationMin = prefs.getInt("duration_min", 40),
         mealPlan = prefs.getString("meal_plan", "Everyday Balance") ?: "Everyday Balance",
-        startingWeightKg = prefs.getInt(
-            "starting_weight_kg", prefs.getInt("weight_kg", 72)
+        startingWeightKg = prefs.getWeightKg(
+            "starting_weight_kg", prefs.getWeightKg("weight_kg", 72f)
         )
     )
+}
+
+/**
+ * Weight prefs are Float (decimal kg, e.g. 95.6). Older installs stored Int
+ * under the same keys, so fall back to Int on type mismatch.
+ */
+fun SharedPreferences.getWeightKg(key: String, default: Float): Float =
+    try {
+        getFloat(key, default)
+    } catch (e: ClassCastException) {
+        getInt(key, default.roundToInt()).toFloat()
+    }
+
+/** Round to 1 decimal place (95.64 -> 95.6). */
+fun roundKg(kg: Float): Float = (kg * 10f).roundToInt() / 10f
+
+/** Display weight trimming trailing .0: 95f -> "95", 95.6f -> "95.6". */
+fun formatKg(kg: Float): String {
+    val r = roundKg(kg)
+    return if (r % 1f == 0f) r.roundToInt().toString()
+    else String.format(Locale.US, "%.1f", r)
 }
 
 private val DobFormatter: DateTimeFormatter =
@@ -279,7 +301,7 @@ fun currentWeekDays(today: LocalDate = LocalDate.now()): List<LocalDate> {
 
 private const val WEIGHT_PREFS = "weight_log"
 
-data class WeightEntry(val date: LocalDate, val kg: Int)
+data class WeightEntry(val date: LocalDate, val kg: Float)
 
 fun loadWeightLog(context: Context): List<WeightEntry> {
     val prefs = context.getSharedPreferences(WEIGHT_PREFS, Context.MODE_PRIVATE)
@@ -289,7 +311,7 @@ fun loadWeightLog(context: Context): List<WeightEntry> {
         if (parts.size != 2) return@mapNotNull null
         val date = runCatching { LocalDate.parse(parts[0]) }.getOrNull()
             ?: return@mapNotNull null
-        val kg = parts[1].toIntOrNull() ?: return@mapNotNull null
+        val kg = parts[1].toFloatOrNull() ?: return@mapNotNull null
         WeightEntry(date, kg)
     }.sortedBy { it.date }
     if (entries.isNotEmpty()) return entries
@@ -306,14 +328,14 @@ fun saveWeightLogEntries(context: Context, entries: List<WeightEntry>) {
 
 private fun saveWeightLog(context: Context, entries: List<WeightEntry>) {
     context.getSharedPreferences(WEIGHT_PREFS, Context.MODE_PRIVATE).edit()
-        .putString("entries", entries.joinToString(",") { "${it.date}:${it.kg}" })
+        .putString("entries", entries.joinToString(",") { "${it.date}:${formatKg(it.kg)}" })
         .apply()
 }
 
 /** Appends a dated entry; editing again on the same day replaces that day. */
-fun appendWeightEntry(context: Context, kg: Int, today: LocalDate = LocalDate.now()) {
+fun appendWeightEntry(context: Context, kg: Float, today: LocalDate = LocalDate.now()) {
     val entries = loadWeightLog(context)
-        .filter { it.date != today } + WeightEntry(today, kg)
+        .filter { it.date != today } + WeightEntry(today, roundKg(kg))
     saveWeightLog(context, entries.sortedBy { it.date })
     SupabaseSync.pushAll(context)
 }
@@ -323,20 +345,20 @@ fun appendWeightEntry(context: Context, kg: Int, today: LocalDate = LocalDate.no
  * separate from current weight_kg. Local-only (no Supabase column yet).
  * For existing users it is derived once from the earliest weight-log entry.
  */
-fun ensureStartingWeight(context: Context): Int {
+fun ensureStartingWeight(context: Context): Float {
     val prefs = context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
     if (prefs.contains("starting_weight_kg")) {
-        return prefs.getInt("starting_weight_kg", prefs.getInt("weight_kg", 72))
+        return prefs.getWeightKg("starting_weight_kg", prefs.getWeightKg("weight_kg", 72f))
     }
     val startKg = loadWeightLog(context).firstOrNull()?.kg
-        ?: prefs.getInt("weight_kg", 72)
-    prefs.edit().putInt("starting_weight_kg", startKg).apply()
-    return startKg
+        ?: prefs.getWeightKg("weight_kg", 72f)
+    prefs.edit().putFloat("starting_weight_kg", roundKg(startKg)).apply()
+    return roundKg(startKg)
 }
 
-fun setStartingWeight(context: Context, kg: Int) {
+fun setStartingWeight(context: Context, kg: Float) {
     context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
-        .edit().putInt("starting_weight_kg", kg).apply()
+        .edit().putFloat("starting_weight_kg", roundKg(kg)).apply()
 }
 
 /**
@@ -344,10 +366,10 @@ fun setStartingWeight(context: Context, kg: Int) {
  * (first input), current weight + weight log + Profile all update, and
  * Supabase profiles.weight_kg syncs as the current weight.
  */
-fun recordCurrentWeight(context: Context, kg: Int) {
+fun recordCurrentWeight(context: Context, kg: Float) {
     ensureStartingWeight(context)
     context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
-        .edit().putInt("weight_kg", kg).apply()
+        .edit().putFloat("weight_kg", roundKg(kg)).apply()
     appendWeightEntry(context, kg)
     SupabaseSync.pushAll(context)
 }
