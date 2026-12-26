@@ -289,6 +289,10 @@ async function loadConfig() {
   $('cfgAnnouncement').value = cfg.announcement || '';
   $('cfgForceUpdate').value = cfg.force_update_version || '';
   $('cfgMaintenance').checked = cfg.maintenance_mode === 'true';
+  $('cfgWeightLossDeficit').value = cfg.weight_loss_deficit || '750';
+  $('cfgMuscleGainSurplus').value = cfg.muscle_gain_surplus || '300';
+  $('cfgWeightGainSurplus').value = cfg.weight_gain_surplus || '300';
+  $('cfgMinCalories').value = cfg.min_calories || '1200';
 }
 
 $('saveConfigBtn').addEventListener('click', async () => {
@@ -296,6 +300,10 @@ $('saveConfigBtn').addEventListener('click', async () => {
     { key: 'announcement', value: $('cfgAnnouncement').value.trim() },
     { key: 'force_update_version', value: $('cfgForceUpdate').value.trim() },
     { key: 'maintenance_mode', value: $('cfgMaintenance').checked ? 'true' : 'false' },
+    { key: 'weight_loss_deficit', value: String(Math.max(0, parseInt($('cfgWeightLossDeficit').value, 10) || 750)) },
+    { key: 'muscle_gain_surplus', value: String(Math.max(0, parseInt($('cfgMuscleGainSurplus').value, 10) || 300)) },
+    { key: 'weight_gain_surplus', value: String(Math.max(0, parseInt($('cfgWeightGainSurplus').value, 10) || 300)) },
+    { key: 'min_calories', value: String(Math.max(800, parseInt($('cfgMinCalories').value, 10) || 1200)) },
   ].map((r) => ({ ...r, updated_at: new Date().toISOString() }));
   const { error } = await db.from('app_config').upsert(rows, { onConflict: 'key' });
   const msg = $('configMsg');

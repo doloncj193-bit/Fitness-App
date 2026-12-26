@@ -198,6 +198,22 @@
             <input id="cfgForceUpdate" placeholder="e.g. 4.2">
             <span class="muted small">Users on an older app version must update. Leave empty to disable.</span>
           </label>
+          <label class="block">Weight loss deficit (kcal)
+            <input id="cfgWeightLossDeficit" type="number" min="0" max="2000" step="10" placeholder="750">
+            <span class="muted small">Daily calories subtracted from TDEE for weight-loss users. Default 750.</span>
+          </label>
+          <label class="block">Muscle gain surplus (kcal)
+            <input id="cfgMuscleGainSurplus" type="number" min="0" max="2000" step="10" placeholder="300">
+            <span class="muted small">Daily calories added to TDEE for muscle-gain users. Default 300.</span>
+          </label>
+          <label class="block">Weight gain surplus (kcal)
+            <input id="cfgWeightGainSurplus" type="number" min="0" max="2000" step="10" placeholder="300">
+            <span class="muted small">Daily calories added to TDEE for weight-gain users. Default 300.</span>
+          </label>
+          <label class="block">Minimum calories (kcal)
+            <input id="cfgMinCalories" type="number" min="800" max="4000" step="10" placeholder="1200">
+            <span class="muted small">Calorie goal never goes below this floor. Default 1200.</span>
+          </label>
           <label class="toggle-row">
             <input id="cfgMaintenance" type="checkbox">
             <span>Maintenance mode <span class="muted small">(app shows a maintenance screen)</span></span>
