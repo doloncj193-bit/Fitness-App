@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.DirectionsBike
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 // Private design tokens (dark theme, matching Home / Onboarding).
 private val WBg = Color(0xFF050C10)
@@ -279,6 +281,63 @@ private fun wClearCustomPlan(context: Context) {
 
 private fun wLoadActive(context: Context): Boolean =
     context.getSharedPreferences("workout", Context.MODE_PRIVATE).getBoolean("active", false)
+
+// ---- Persistence: in-progress session checks, SharedPreferences "workout_session" ----
+// Keyed by date + plan ("suggested"/"custom") + day, so checked exercises and
+// cardio survive leaving the session, switching tabs and restarting the app.
+// Previous days' state is pruned on load and never carries over.
+
+private data class WSessionChecks(
+    val exercises: Set<String>,
+    val cardio: Set<String>
+)
+
+private fun wSessionPrefs(context: Context) =
+    context.getSharedPreferences("workout_session", Context.MODE_PRIVATE)
+
+private fun wSessionKey(planKey: String, day: Int, part: String): String =
+    "${LocalDate.now()}|$planKey|$day|$part"
+
+private fun wPruneStaleSessionChecks(context: Context) {
+    val prefs = wSessionPrefs(context)
+    val todayPrefix = "${LocalDate.now()}|"
+    val stale = prefs.all.keys.filter { !it.startsWith(todayPrefix) }
+    if (stale.isEmpty()) return
+    val editor = prefs.edit()
+    stale.forEach { editor.remove(it) }
+    editor.apply()
+}
+
+private fun wLoadSessionChecks(context: Context, planKey: String, day: Int): WSessionChecks {
+    wPruneStaleSessionChecks(context)
+    val prefs = wSessionPrefs(context)
+    return WSessionChecks(
+        exercises = prefs.getStringSet(wSessionKey(planKey, day, "exercises"), emptySet())
+            ?.toSet() ?: emptySet(),
+        cardio = prefs.getStringSet(wSessionKey(planKey, day, "cardio"), emptySet())
+            ?.toSet() ?: emptySet()
+    )
+}
+
+private fun wSaveSessionChecks(
+    context: Context,
+    planKey: String,
+    day: Int,
+    exercises: Set<String>,
+    cardio: Set<String>
+) {
+    wSessionPrefs(context).edit()
+        .putStringSet(wSessionKey(planKey, day, "exercises"), exercises)
+        .putStringSet(wSessionKey(planKey, day, "cardio"), cardio)
+        .apply()
+}
+
+private fun wClearSessionChecks(context: Context, planKey: String, day: Int) {
+    wSessionPrefs(context).edit()
+        .remove(wSessionKey(planKey, day, "exercises"))
+        .remove(wSessionKey(planKey, day, "cardio"))
+        .apply()
+}
 
 // ---- Shared UI pieces ----
 
@@ -552,7 +611,7 @@ private fun WGroupCard(
     }
 }
 
-// Cardio Required card (Treadmill 20 min + Cycling 15 min), optionally checkable.
+// Cardio card (Treadmill 20 min + Cycling 15 min), optional and checkable.
 @Composable
 private fun WCardioCard(
     checked: Set<String>? = null,
@@ -587,7 +646,7 @@ private fun WCardioCard(
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = "Required",
+                    text = "Optional",
                     color = WPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
@@ -681,8 +740,9 @@ fun WorkoutFlow(
     var selectedExercises by remember { mutableStateOf<Set<String>>(emptySet()) }
     var setsReps by remember { mutableStateOf<Map<String, Pair<Int, Int>>>(emptyMap()) }
 
-    // Session state (in-memory only).
+    // Session state; check state persists in SharedPreferences (see above).
     var sessionLabel by remember { mutableStateOf("SUGGESTED PLAN") }
+    var sessionPlanKey by remember { mutableStateOf("suggested") }
     var sessionRoutine by remember {
         mutableStateOf(
             initialSessionDay?.let { WSuggestedPlan[it].routine } ?: ""
@@ -697,8 +757,15 @@ fun WorkoutFlow(
     androidx.compose.runtime.LaunchedEffect(initialSessionDay) {
         if (initialSessionDay != null) onInitialSessionConsumed()
     }
-    var checkedExercises by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var checkedCardio by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val initialChecks = remember {
+        initialSessionDay?.let { wLoadSessionChecks(context, "suggested", it) }
+    }
+    var checkedExercises by remember {
+        mutableStateOf(initialChecks?.exercises ?: emptySet())
+    }
+    var checkedCardio by remember {
+        mutableStateOf(initialChecks?.cardio ?: emptySet())
+    }
     var previewExercise by remember { mutableStateOf<WExercise?>(null) }
 
     fun currentBuilderExercises(): List<WExercise> {
@@ -782,13 +849,23 @@ fun WorkoutFlow(
         screen = WScreen.Root
     }
 
-    fun startSession(label: String, routine: String, day: Int, exercises: List<WExercise>) {
+    fun startSession(
+        label: String,
+        planKey: String,
+        routine: String,
+        day: Int,
+        exercises: List<WExercise>
+    ) {
         sessionLabel = label
+        sessionPlanKey = planKey
         sessionRoutine = routine
         sessionDay = day
         sessionExercises = exercises
-        checkedExercises = emptySet()
-        checkedCardio = emptySet()
+        // Restore today's saved checks (e.g. after leaving mid-workout);
+        // drop keys that no longer belong to this day's exercise list.
+        val saved = wLoadSessionChecks(context, planKey, day)
+        checkedExercises = saved.exercises.intersect(exercises.map { it.key }.toSet())
+        checkedCardio = saved.cardio.intersect(setOf("Treadmill", "Cycling"))
         previewExercise = null
         screen = WScreen.Session
     }
@@ -835,11 +912,12 @@ fun WorkoutFlow(
                 onDeletePlan = { showDeleteDialog = true },
                 onStartSuggested = { day ->
                     val plan = WSuggestedPlan[day]
-                    startSession("SUGGESTED PLAN", plan.routine, day, plan.exercises)
+                    startSession("SUGGESTED PLAN", "suggested", plan.routine, day, plan.exercises)
                 },
                 onStartCustom = { day ->
                     startSession(
                         "MY WORKOUT PLAN",
+                        "custom",
                         "My Workout Plan",
                         day,
                         customPlan?.getOrNull(day) ?: emptyList()
@@ -883,10 +961,16 @@ fun WorkoutFlow(
                     checkedExercises =
                         if (exercise.key in checkedExercises) checkedExercises - exercise.key
                         else checkedExercises + exercise.key
+                    wSaveSessionChecks(
+                        context, sessionPlanKey, sessionDay, checkedExercises, checkedCardio
+                    )
                 },
                 onToggleCardio = { name ->
                     checkedCardio =
                         if (name in checkedCardio) checkedCardio - name else checkedCardio + name
+                    wSaveSessionChecks(
+                        context, sessionPlanKey, sessionDay, checkedExercises, checkedCardio
+                    )
                 },
                 onExerciseTap = { previewExercise = it },
                 onFinish = {
@@ -905,7 +989,12 @@ fun WorkoutFlow(
                 checkedExercises = checkedExercises,
                 checkedCardio = checkedCardio,
                 onResume = { screen = WScreen.Session },
-                onDone = { screen = WScreen.Root }
+                onDone = {
+                    wClearSessionChecks(context, sessionPlanKey, sessionDay)
+                    checkedExercises = emptySet()
+                    checkedCardio = emptySet()
+                    screen = WScreen.Root
+                }
             )
         }
     }
@@ -1699,7 +1788,6 @@ private fun WSessionScreen(
     onFinish: () -> Unit
 ) {
     val totalSets = exercises.sumOf { it.sets }
-    val cardioDone = checkedCardio.size >= 2
 
     Column(
         modifier = Modifier
@@ -1739,7 +1827,7 @@ private fun WSessionScreen(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "${exercises.size} exercises  •  $totalSets sets  •  + 35 min cardio",
+            text = "${exercises.size} exercises  •  $totalSets sets  •  35 min optional cardio",
             color = WTextSecondary,
             fontSize = 14.sp
         )
@@ -1760,28 +1848,11 @@ private fun WSessionScreen(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Cardio requirement",
-            color = WTextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+        // Cardio is optional: finishing is never blocked on it.
         WPrimaryButton(
             text = "Finish Workout",
-            enabled = cardioDone,
             onClick = onFinish
         )
-        if (!cardioDone) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Complete both cardio activities to finish",
-                color = WTextSecondary,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
     }
 }
 
@@ -1883,6 +1954,54 @@ private fun WExercisePreviewDialog(exercise: WExercise, onDismiss: () -> Unit) {
 
 // ---- Session summary ----
 
+/**
+ * Estimated calories burned, personalised to the user and to what was
+ * actually done:
+ *  - BMR (Mifflin-St Jeor, same as nutrition) from age, height, current
+ *    decimal weight and gender gives resting kcal/min = BMR / 1440.
+ *  - Each completed exercise burns MET x resting kcal/min x minutes, where
+ *    minutes come from its completed sets/reps (~3 sec per rep + 60 sec
+ *    rest between sets) and MET depends on the exercise type/muscle group.
+ *  - Cardio burns MET x resting kcal/min x its minutes (treadmill 20,
+ *    cycling 15), only for the cardio actually checked.
+ */
+private fun wExerciseMet(exercise: WExercise): Double = when {
+    exercise.name.contains("Deadlift") ||
+        exercise.name.contains("Squat") ||
+        exercise.name.contains("Leg Press") -> 5.5
+    exercise.group == "Legs" || exercise.group == "Back" -> 5.0
+    exercise.group == "Chest" || exercise.group == "Shoulder" -> 4.5
+    exercise.group == "Biceps" || exercise.group == "Triceps" ||
+        exercise.group == "Forearms" || exercise.group == "Abs" -> 3.5
+    else -> 4.0
+}
+
+private fun wEstimateBurnedKcal(
+    profile: UserProfile,
+    exercises: List<WExercise>,
+    checkedExercises: Set<String>,
+    checkedCardio: Set<String>
+): Int {
+    val sexConstant = when (profile.gender) {
+        "Male" -> 5.0
+        "Female" -> -161.0
+        else -> -78.0
+    }
+    val bmr = 10.0 * profile.weightKg + 6.25 * profile.heightCm -
+        5.0 * profile.age + sexConstant
+    val restingKcalPerMin = bmr / 1440.0
+    fun kcal(met: Double, minutes: Double): Double = met * restingKcalPerMin * minutes
+
+    var total = 0.0
+    exercises.filter { it.key in checkedExercises }.forEach { exercise ->
+        val minutes = exercise.sets * (exercise.reps * 3.0 + 60.0) / 60.0
+        total += kcal(wExerciseMet(exercise), minutes)
+    }
+    if ("Treadmill" in checkedCardio) total += kcal(6.0, 20.0)
+    if ("Cycling" in checkedCardio) total += kcal(6.8, 15.0)
+    return total.roundToInt()
+}
+
 @Composable
 private fun WSummaryScreen(
     day: Int,
@@ -1897,6 +2016,8 @@ private fun WSummaryScreen(
     val completedSets = exercises.filter { it.key in checkedExercises }.sumOf { it.sets }
     val cardioMinutes = (if ("Treadmill" in checkedCardio) 20 else 0) +
         (if ("Cycling" in checkedCardio) 15 else 0)
+    val profile = loadUserProfile(LocalContext.current)
+    val burnedKcal = wEstimateBurnedKcal(profile, exercises, checkedExercises, checkedCardio)
 
     Column(
         modifier = Modifier
@@ -1954,6 +2075,47 @@ private fun WSummaryScreen(
                 suffix = "/ 35 min",
                 modifier = Modifier.weight(1f)
             )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(WSurface01)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(WPrimarySoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = WPrimary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column {
+                Text(
+                    text = "~$burnedKcal kcal burned",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Estimated from your age, height, weight " +
+                        "(${formatKg(profile.weightKg)} kg), completed sets/reps and cardio",
+                    color = WTextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+            }
         }
         Spacer(modifier = Modifier.height(28.dp))
         WSecondaryButton(text = "Resume Workout", onClick = onResume)
