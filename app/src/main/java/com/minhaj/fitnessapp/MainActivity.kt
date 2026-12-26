@@ -271,12 +271,13 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
                 initialSessionDay = pendingWorkoutDay,
                 onInitialSessionConsumed = { pendingWorkoutDay = null }
             )
+            2 -> MealFlow(onBackToHome = { selectedTab = 0 })
             3 -> ProfileFlow(
                 onLogout = onLogout,
                 startAtNotifications = profileStartNotifications,
                 onDataChanged = { goalRefresh++ }
             )
-            // Home (0) and Meal (2, no Figma design yet) show the Home content.
+            // Home (0).
             else -> Column(modifier = Modifier.fillMaxSize()) {
             // Sticky: greeting, notification and date selector stay fixed.
             Column(
