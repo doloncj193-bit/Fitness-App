@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
@@ -255,6 +259,8 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
         mutableStateOf(loadCompletedMeals(context))
     }
     var pendingWorkoutDay by remember { mutableStateOf<Int?>(null) }
+    var showCalculate by remember { mutableStateOf(false) }
+    var consumed by remember { mutableStateOf(loadConsumedNutrition(context)) }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
         // Haze source wraps ALL tab content (Home/Meal, Workout, Profile)
@@ -312,7 +318,9 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
             Spacer(Modifier.height(12.dp))
             NutritionCard(
                 plan = nutrition,
-                completedMeals = completedMeals
+                completedMeals = completedMeals,
+                consumed = consumed,
+                onCalculate = { showCalculate = true }
             )
             // Next meal section temporarily hidden at Minhaj's request (2026-12-26).
             if (false) {
@@ -355,6 +363,16 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
             }
             }
         }
+        }
+
+        if (showCalculate) {
+            CalculateNutritionModal(
+                onClose = { showCalculate = false },
+                onEaten = { totals ->
+                    consumed = addConsumedNutrition(context, totals)
+                    showCalculate = false
+                }
+            )
         }
 
         BottomNav(
@@ -575,7 +593,12 @@ private fun WorkoutCard(today: TodayWorkout, durationMin: Int, onStart: () -> Un
 }
 
 @Composable
-private fun NutritionCard(plan: NutritionPlan, completedMeals: Set<String>) {
+private fun NutritionCard(
+    plan: NutritionPlan,
+    completedMeals: Set<String>,
+    consumed: ConsumedNutrition = ConsumedNutrition(),
+    onCalculate: () -> Unit = {}
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -598,16 +621,25 @@ private fun NutritionCard(plan: NutritionPlan, completedMeals: Set<String>) {
                 letterSpacing = (-0.16).sp,
                 modifier = Modifier.weight(1f)
             )
-            OutlineActionButton(text = "Calculate  ›")
+            OutlineActionButton(text = "Calculate  ›", onClick = onCalculate)
         }
-        // Consumed amounts follow the completed meals' share of the goal.
+        // Consumed = completed meals' share of the goal + Calculate entries.
         val mealKcal = mealCalories(plan.calorieGoal)
-        val consumedKcal = completedMeals.sumOf { mealKcal[it] ?: 0 }
+        val mealConsumedKcal = completedMeals.sumOf { mealKcal[it] ?: 0 }
+        val consumedKcal = mealConsumedKcal + consumed.kcal.toInt()
+        val mealFraction = if (plan.calorieGoal > 0) {
+            mealConsumedKcal.toFloat() / plan.calorieGoal
+        } else {
+            0f
+        }
         val consumedFraction = if (plan.calorieGoal > 0) {
             consumedKcal.toFloat() / plan.calorieGoal
         } else {
             0f
         }
+        val proteinConsumed = plan.proteinG * mealFraction + consumed.proteinG
+        val carbsConsumed = plan.carbsG * mealFraction + consumed.carbsG
+        val fatConsumed = plan.fatG * mealFraction + consumed.fatG
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             KcalRing(
@@ -621,21 +653,21 @@ private fun NutritionCard(plan: NutritionPlan, completedMeals: Set<String>) {
             ) {
                 MacroRow(
                     "Protein",
-                    "${(plan.proteinG * consumedFraction).toInt()} / ${plan.proteinG} g",
+                    "${proteinConsumed.toInt()} / ${plan.proteinG} g",
                     Color(0xFF00E5FF),
-                    consumedFraction
+                    if (plan.proteinG > 0) proteinConsumed / plan.proteinG else 0f
                 )
                 MacroRow(
                     "Carbs",
-                    "${(plan.carbsG * consumedFraction).toInt()} / ${plan.carbsG} g",
+                    "${carbsConsumed.toInt()} / ${plan.carbsG} g",
                     Color(0xFFC084FC),
-                    consumedFraction
+                    if (plan.carbsG > 0) carbsConsumed / plan.carbsG else 0f
                 )
                 MacroRow(
                     "Fat",
-                    "${(plan.fatG * consumedFraction).toInt()} / ${plan.fatG} g",
+                    "${fatConsumed.toInt()} / ${plan.fatG} g",
                     Color(0xFFFFB547),
-                    consumedFraction
+                    if (plan.fatG > 0) fatConsumed / plan.fatG else 0f
                 )
             }
         }
@@ -1409,4 +1441,462 @@ private fun WeightInputDialog(initialKg: Float, onDismiss: () -> Unit, onSave: (
             TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
         }
     )
+}
+
+// ---- Calculate Nutrition flow (Figma section 145:4035) ----
+
+private data class CalcEntry(val food: FoodItem? = null, val gramsText: String = "100")
+
+@Composable
+private fun CalculateNutritionModal(
+    onClose: () -> Unit,
+    onEaten: (ConsumedNutrition) -> Unit
+) {
+    val context = LocalContext.current
+    var foods by remember { mutableStateOf(loadFoods(context)) }
+    var entries by remember { mutableStateOf(listOf(CalcEntry())) }
+    var picking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        SupabaseSync.fetchFoods(context) { foods = it }
+    }
+
+    val selected = entries.filter { it.food != null }
+    val totals = selected.fold(ConsumedNutrition()) { acc, entry ->
+        val grams = entry.gramsText.toFloatOrNull() ?: 0f
+        if (grams > 0f) acc + nutritionFor(entry.food!!, grams) else acc
+    }
+    val canSubmit = selected.any { (it.gramsText.toFloatOrNull() ?: 0f) > 0f }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xAD000000))
+            .clickable { onClose() }
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 660.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Surface01)
+                .clickable { }
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp)
+        ) {
+            if (picking) {
+                FoodSearchContent(
+                    foods = foods,
+                    onClose = { picking = false },
+                    onPick = { food ->
+                        val idx = entries.indexOfFirst { it.food == null }
+                        entries = if (idx >= 0) {
+                            entries.mapIndexed { i, e ->
+                                if (i == idx) e.copy(food = food) else e
+                            } + CalcEntry()
+                        } else {
+                            entries + CalcEntry(food = food) + CalcEntry()
+                        }
+                        picking = false
+                    }
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Calculate Nutrition",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        lineHeight = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CalcCloseButton(onClose)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Add the foods you ate and enter each quantity.",
+                    color = TextSecondary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
+                )
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(1.dp).background(ProgressTrack)
+                )
+                Spacer(Modifier.height(16.dp))
+
+                // Selected foods, numbered, quantity editable, remove icon.
+                entries.withIndex().filter { it.value.food != null }
+                    .forEachIndexed { index, indexed ->
+                    val realIndex = indexed.index
+                    val entry = indexed.value
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${index + 1}. ${entry.food!!.name}",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CalcQuantityField(
+                            value = entry.gramsText,
+                            width = 64.dp,
+                            onChange = { v ->
+                                entries = entries.mapIndexed { i, e ->
+                                    if (i == realIndex) e.copy(gramsText = v) else e
+                                }
+                            }
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("gm", color = TextSecondary, fontSize = 13.sp)
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    entries = entries.filterIndexed { i, _ ->
+                                        i != realIndex
+                                    }.ifEmpty { listOf(CalcEntry()) }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Remove ${entry.food.name}",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                if (selected.isNotEmpty()) Spacer(Modifier.height(12.dp))
+
+                // New empty entry card (FOOD dropdown + QUANTITY).
+                val pendingIndex = entries.indexOfFirst { it.food == null }
+                if (pendingIndex >= 0) {
+                    val pending = entries[pendingIndex]
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Surface02)
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "FOOD",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF091419))
+                                .border(1.dp, Color(0xFF29404A), RoundedCornerShape(8.dp))
+                                .clickable { picking = true }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Select food",
+                                color = TextSecondary,
+                                fontSize = 15.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = "QUANTITY",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CalcQuantityField(
+                                value = pending.gramsText,
+                                width = 96.dp,
+                                onChange = { v ->
+                                    entries = entries.mapIndexed { i, e ->
+                                        if (i == pendingIndex) {
+                                            e.copy(gramsText = v)
+                                        } else {
+                                            e
+                                        }
+                                    }
+                                }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("gm", color = TextSecondary, fontSize = 14.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+
+                // Add another food (unlimited).
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, PrimaryPressed, RoundedCornerShape(10.dp))
+                        .clickable {
+                            if (entries.none { it.food == null }) {
+                                entries = entries + CalcEntry()
+                            } else {
+                                picking = true
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Add another food",
+                        color = Primary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Add every item you ate. Quantities are entered in grams.",
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+                if (canSubmit) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "Total: ${totals.kcal.toInt()} kcal · " +
+                            "Protein ${totals.proteinG.toInt()}g · " +
+                            "Carbs ${totals.carbsG.toInt()}g · " +
+                            "Fat ${totals.fatG.toInt()}g",
+                        color = Primary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (canSubmit) Primary else ProgressTrack)
+                        .clickable(enabled = canSubmit) { onEaten(totals) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Eaten Already",
+                        color = if (canSubmit) TextInverse else TextSecondary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalcCloseButton(onClose: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(Surface02)
+            .clickable { onClose() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Close,
+            contentDescription = "Close",
+            tint = Color.White,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun CalcQuantityField(
+    value: String,
+    width: androidx.compose.ui.unit.Dp,
+    onChange: (String) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(40.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF091419))
+            .border(1.dp, Color(0xFF29404A), RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = { input ->
+                onChange(input.filter { it.isDigit() || it == '.' }.take(6))
+            },
+            singleLine = true,
+            textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+            cursorBrush = SolidColor(Primary),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun FoodSearchContent(
+    foods: List<FoodItem>,
+    onClose: () -> Unit,
+    onPick: (FoodItem) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("All foods") }
+    val shown = foods.filter { food ->
+        val matchesQuery = query.isBlank() ||
+            food.name.contains(query.trim(), ignoreCase = true)
+        val matchesFilter = when (filter) {
+            "High protein" -> food.proteinPer100 >= 15f
+            "Low carb" -> food.carbsPer100 <= 10f
+            else -> true
+        }
+        matchesQuery && matchesFilter
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "Select a food",
+            color = Color.White,
+            fontSize = 20.sp,
+            lineHeight = 28.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f)
+        )
+        CalcCloseButton(onClose)
+    }
+    Spacer(Modifier.height(6.dp))
+    Text(
+        text = "Search the food",
+        color = TextSecondary,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    )
+    Spacer(Modifier.height(16.dp))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF091419))
+            .border(1.dp, Color(0xFF29404A), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Search,
+            contentDescription = null,
+            tint = TextSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(10.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "Search rice, fish, chicken, beef...",
+                    color = TextSecondary,
+                    fontSize = 15.sp
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                cursorBrush = SolidColor(Primary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("All foods", "High protein", "Low carb").forEach { pill ->
+            val active = filter == pill
+            Box(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (active) Primary else Surface02)
+                    .clickable { filter = pill }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = pill,
+                    color = if (active) TextInverse else Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 320.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+        if (shown.isEmpty()) {
+            Text(
+                text = "No food found",
+                color = TextSecondary,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(vertical = 16.dp)
+            )
+        }
+        shown.forEach { food ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onPick(food) }
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = food.name,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${food.kcalPer100.toInt()} kcal / 100g",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
 }

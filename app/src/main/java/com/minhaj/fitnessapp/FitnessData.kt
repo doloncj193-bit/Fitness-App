@@ -373,3 +373,138 @@ fun recordCurrentWeight(context: Context, kg: Float) {
     appendWeightEntry(context, kg)
     SupabaseSync.pushAll(context)
 }
+
+// ---- Calculate Nutrition: foods + today's consumed totals ----
+
+/** Nutrition values are per 100 g. */
+data class FoodItem(
+    val name: String,
+    val category: String,
+    val kcalPer100: Float,
+    val proteinPer100: Float,
+    val carbsPer100: Float,
+    val fatPer100: Float
+)
+
+data class ConsumedNutrition(
+    val kcal: Float = 0f,
+    val proteinG: Float = 0f,
+    val carbsG: Float = 0f,
+    val fatG: Float = 0f
+) {
+    operator fun plus(other: ConsumedNutrition) = ConsumedNutrition(
+        kcal + other.kcal, proteinG + other.proteinG,
+        carbsG + other.carbsG, fatG + other.fatG
+    )
+}
+
+/** Built-in foods (per 100 g), used offline / before admin foods load. */
+val BuiltInFoods = listOf(
+    FoodItem("White Rice", "Carbs", 130f, 2.7f, 28f, 0.3f),
+    FoodItem("Brown rice", "Carbs", 112f, 2.6f, 23.5f, 0.9f),
+    FoodItem("Tilapia", "Protein", 128f, 26f, 0f, 2.7f),
+    FoodItem("Beef (lean)", "Protein", 250f, 26f, 0f, 15f),
+    FoodItem("Chicken breast", "Protein", 165f, 31f, 0f, 3.6f),
+    FoodItem("Salmon", "Protein", 208f, 20f, 0f, 13f),
+    FoodItem("Daal", "Protein", 116f, 9f, 20f, 0.4f),
+    FoodItem("Egg (boiled)", "Protein", 155f, 13f, 1.1f, 11f),
+    FoodItem("Fish (Rui)", "Protein", 110f, 17f, 0f, 4f),
+    FoodItem("Ilish (Hilsa)", "Protein", 310f, 22f, 0f, 23f),
+    FoodItem("Oats", "Carbs", 389f, 16.9f, 66f, 6.9f),
+    FoodItem("Roti (atta)", "Carbs", 264f, 9f, 49f, 3.7f),
+    FoodItem("Potato (boiled)", "Carbs", 87f, 1.9f, 20f, 0.1f),
+    FoodItem("Banana", "Fruit", 89f, 1.1f, 22.8f, 0.3f),
+    FoodItem("Dates", "Fruit", 282f, 2.5f, 75f, 0.4f),
+    FoodItem("Greek Yogurt", "Dairy", 97f, 9f, 3.6f, 5f),
+    FoodItem("Milk", "Dairy", 61f, 3.2f, 4.8f, 3.3f),
+    FoodItem("Mixed Vegetables", "Vegetable", 65f, 2.5f, 13f, 0.3f),
+    FoodItem("Peanut Butter", "Fat", 588f, 25f, 20f, 50f)
+)
+
+private fun foodKey(name: String): String =
+    name.lowercase(Locale.US)
+        .replace("100g", "").replace("100 g", "")
+        .filter { it.isLetterOrDigit() }
+
+/** Admin-panel foods override built-ins with the same name and extend the list. */
+fun mergeFoods(remote: List<FoodItem>): List<FoodItem> {
+    val byKey = LinkedHashMap<String, FoodItem>()
+    BuiltInFoods.forEach { byKey[foodKey(it.name)] = it }
+    remote.filter { it.name.isNotBlank() }.forEach { byKey[foodKey(it.name)] = it }
+    return byKey.values.sortedBy { it.name.lowercase(Locale.US) }
+}
+
+fun saveCachedFoods(context: Context, foods: List<FoodItem>) {
+    val raw = foods.joinToString("\n") {
+        listOf(it.name, it.category, it.kcalPer100, it.proteinPer100,
+            it.carbsPer100, it.fatPer100).joinToString("|")
+    }
+    context.getSharedPreferences("foods_cache", Context.MODE_PRIVATE)
+        .edit().putString("foods", raw).apply()
+}
+
+fun loadFoods(context: Context): List<FoodItem> {
+    val raw = context.getSharedPreferences("foods_cache", Context.MODE_PRIVATE)
+        .getString("foods", null) ?: return mergeFoods(emptyList())
+    val cached = raw.split("\n").mapNotNull { line ->
+        val p = line.split("|")
+        if (p.size < 6) null else FoodItem(
+            p[0], p[1],
+            p[2].toFloatOrNull() ?: 0f, p[3].toFloatOrNull() ?: 0f,
+            p[4].toFloatOrNull() ?: 0f, p[5].toFloatOrNull() ?: 0f
+        )
+    }
+    return mergeFoods(cached)
+}
+
+/** Totals for [grams] of [food]. */
+fun nutritionFor(food: FoodItem, grams: Float): ConsumedNutrition {
+    val f = grams / 100f
+    return ConsumedNutrition(
+        food.kcalPer100 * f, food.proteinPer100 * f,
+        food.carbsPer100 * f, food.fatPer100 * f
+    )
+}
+
+fun loadConsumedNutrition(
+    context: Context, today: LocalDate = LocalDate.now()
+): ConsumedNutrition {
+    val prefs = context.getSharedPreferences(DAILY_PREFS, Context.MODE_PRIVATE)
+    if (prefs.getString("consumed_date", null) != today.toString()) {
+        return ConsumedNutrition()
+    }
+    return ConsumedNutrition(
+        prefs.getFloat("consumed_kcal", 0f),
+        prefs.getFloat("consumed_protein", 0f),
+        prefs.getFloat("consumed_carbs", 0f),
+        prefs.getFloat("consumed_fat", 0f)
+    )
+}
+
+/** Add eaten totals to today, persist, mark the day logged and sync. */
+fun addConsumedNutrition(
+    context: Context, add: ConsumedNutrition, today: LocalDate = LocalDate.now()
+): ConsumedNutrition {
+    val total = loadConsumedNutrition(context, today) + add
+    val prefs = context.getSharedPreferences(DAILY_PREFS, Context.MODE_PRIVATE)
+    val logged = prefs.getString("meal_log_dates", "")
+        ?.split(",")?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
+    logged.add(today.toString())
+    prefs.edit()
+        .putString("consumed_date", today.toString())
+        .putFloat("consumed_kcal", total.kcal)
+        .putFloat("consumed_protein", total.proteinG)
+        .putFloat("consumed_carbs", total.carbsG)
+        .putFloat("consumed_fat", total.fatG)
+        .putString("meal_log_dates", logged.sorted().joinToString(","))
+        .apply()
+    // Mark today in the synced meal log so the admin panel sees the day.
+    val map = SupabaseSync.loadMealLogMap(context).toMutableMap()
+    val meals = map[today.toString()].orEmpty().split(",")
+        .map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+    meals.add("Calculate")
+    map[today.toString()] = meals.joinToString(",")
+    SupabaseSync.saveMealLogMap(context, map)
+    SupabaseSync.pushAll(context)
+    return total
+}

@@ -305,6 +305,43 @@ object SupabaseSync {
         loadNutritionConfig(context)
     }
 
+    /**
+     * Fetch admin-managed foods (per 100 g), cache them and return the
+     * merged list on the main thread. Falls back to cache / built-ins.
+     */
+    fun fetchFoods(context: Context, onResult: (List<FoodItem>) -> Unit) {
+        val appContext = context.applicationContext
+        Thread {
+            val rows = runCatching {
+                select(appContext, "foods", "order=name.asc")
+            }.getOrNull()
+            val foods = if (rows != null && rows.length() > 0) {
+                val remote = mutableListOf<FoodItem>()
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    val name = row.optString("name").trim()
+                    if (name.isBlank()) continue
+                    remote.add(
+                        FoodItem(
+                            name = name,
+                            category = row.optString("category"),
+                            kcalPer100 = row.optDouble("kcal", 0.0).toFloat(),
+                            proteinPer100 = row.optDouble("protein_g", 0.0).toFloat(),
+                            carbsPer100 = row.optDouble("carbs_g", 0.0).toFloat(),
+                            fatPer100 = row.optDouble("fat_g", 0.0).toFloat()
+                        )
+                    )
+                }
+                if (remote.isNotEmpty()) saveCachedFoods(appContext, remote)
+                mergeFoods(remote)
+            } else {
+                loadFoods(appContext)
+            }
+            android.os.Handler(android.os.Looper.getMainLooper())
+                .post { onResult(foods) }
+        }.start()
+    }
+
     // ---- Pull + merge (server wins for profile, logs union by date) ----
 
     private fun pullAndMerge(context: Context) {
