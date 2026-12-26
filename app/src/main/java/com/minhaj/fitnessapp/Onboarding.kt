@@ -452,12 +452,25 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSkip: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
             ) {
                 Image(
                     bitmap = rememberEmbeddedImage(EmbeddedImages.welcome),
                     contentDescription = "Welcome",
                     contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                     modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, OBg)
+                            )
+                        )
                 )
                 Text(
                     text = "Skip",
@@ -476,11 +489,11 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSkip: () -> Unit) {
             Column(
                 modifier = Modifier
                     .padding(horizontal = 20.dp)
-                    .padding(top = 20.dp)
+                    .padding(top = 18.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(17.dp))
                         .background(OPrimary),
                     contentAlignment = Alignment.Center
@@ -489,25 +502,25 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSkip: () -> Unit) {
                         imageVector = Icons.Filled.FitnessCenter,
                         contentDescription = null,
                         tint = OTextInverse,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(27.dp)
                     )
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(16.dp))
                 Text(
                     text = "Your fitness,",
                     color = Color.White,
-                    fontSize = 42.sp,
-                    lineHeight = 53.sp,
+                    fontSize = 38.sp,
+                    lineHeight = 46.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "your routine.",
                     color = OPrimary,
-                    fontSize = 42.sp,
-                    lineHeight = 53.sp,
+                    fontSize = 38.sp,
+                    lineHeight = 46.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = "Build a workout and meal plan around your goals, schedule and food preferences.",
                     color = OTextSecondary,

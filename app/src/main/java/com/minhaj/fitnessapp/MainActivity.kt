@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -71,7 +73,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -88,6 +94,7 @@ import dev.chrisbanes.haze.hazeSource
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.math.roundToInt
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -240,7 +247,9 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
     }
     // Real local data, re-read after Profile edits / tab changes.
     val profile = remember(goalRefresh, selectedTab) { loadUserProfile(context) }
-    val nutrition = remember(profile) { computeNutrition(profile) }
+    val nutrition = remember(profile) {
+        computeNutrition(profile, loadNutritionConfig(context))
+    }
     val todayWorkout = remember(profile) { todaysSuggestedWorkout(profile.frequency) }
     var completedMeals by remember {
         mutableStateOf(loadCompletedMeals(context))
@@ -248,6 +257,9 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
     var pendingWorkoutDay by remember { mutableStateOf<Int?>(null) }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
+        // Haze source wraps ALL tab content (Home/Meal, Workout, Profile)
+        // so the bottom nav blur works on every tab, not just Home.
+        Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
         when (selectedTab) {
             1 -> WorkoutFlow(
                 initialSessionDay = pendingWorkoutDay,
@@ -283,7 +295,6 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeSource(hazeState)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 112.dp)
@@ -302,7 +313,9 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
                 completedMeals = completedMeals
             )
             Spacer(Modifier.height(12.dp))
-            GoalProgressCard(goal = selectedGoal, profile = profile)
+            GoalProgressCard(goal = selectedGoal, profile = profile, onWeightSaved = { goalRefresh++ })
+            // Next meal section temporarily hidden at Minhaj's request (2026-12-26).
+            if (false) {
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -340,6 +353,8 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
             }
             }
             }
+            }
+        }
         }
 
         BottomNav(
@@ -1220,8 +1235,10 @@ private fun rememberGoalProgress(goal: Goal, profile: UserProfile): GoalProgress
 }
 
 @Composable
-private fun GoalProgressCard(goal: Goal, profile: UserProfile) {
+private fun GoalProgressCard(goal: Goal, profile: UserProfile, onWeightSaved: () -> Unit = {}) {
     val progress = rememberGoalProgress(goal, profile)
+    val context = LocalContext.current
+    var showWeightDialog by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1244,12 +1261,20 @@ private fun GoalProgressCard(goal: Goal, profile: UserProfile) {
                 letterSpacing = (-0.16).sp,
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                text = "${goal.emoji} ${goal.name}",
-                color = Primary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Primary)
+                    .clickable { showWeightDialog = true }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = "Input current weight",
+                    color = Color(0xFF041012),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -1291,4 +1316,87 @@ private fun GoalProgressCard(goal: Goal, profile: UserProfile) {
             fontSize = 12.sp
         )
     }
+    if (showWeightDialog) {
+        WeightInputDialog(
+            initialKg = profile.weightKg,
+            onDismiss = { showWeightDialog = false },
+            onSave = { kg ->
+                appendWeightEntry(context, kg)
+                context.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
+                    .edit().putInt("weight_kg", kg).apply()
+                SupabaseSync.pushAll(context)
+                showWeightDialog = false
+                onWeightSaved()
+            }
+        )
+    }
+}
+
+@Composable
+private fun WeightInputDialog(initialKg: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var text by remember { mutableStateOf(initialKg.toString()) }
+    val parsed = text.toDoubleOrNull()
+    val valid = parsed != null && parsed in 30.0..300.0
+    fun step(delta: Double) {
+        val cur = text.toDoubleOrNull() ?: initialKg.toDouble()
+        val next = (cur + delta).coerceIn(30.0, 300.0)
+        text = if (next % 1.0 == 0.0) next.toInt().toString() else String.format("%.1f", next)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Surface02,
+        title = { Text("Input current weight", color = Color.White, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(44.dp).clip(CircleShape)
+                            .background(Surface03).clickable { step(-0.5) },
+                        contentAlignment = Alignment.Center
+                    ) { Text("−", color = Color.White, fontSize = 22.sp) }
+                    Spacer(Modifier.width(12.dp))
+                    Row(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            .background(Surface01)
+                            .border(1.dp, if (valid || text.isEmpty()) ProgressTrack else Color(0xFFFF6B6B), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BasicTextField(
+                            value = text,
+                            onValueChange = { input ->
+                                val filtered = input.filter { it.isDigit() || it == '.' }
+                                if (filtered.count { it == '.' } <= 1 && filtered.length <= 6) text = filtered
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+                            cursorBrush = SolidColor(Primary),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text("kg", color = TextSecondary, fontSize = 14.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier.size(44.dp).clip(CircleShape)
+                            .background(Surface03).clickable { step(0.5) },
+                        contentAlignment = Alignment.Center
+                    ) { Text("+", color = Color.White, fontSize = 22.sp) }
+                }
+                if (!valid && text.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Enter a weight between 30 and 300 kg", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = { parsed?.let { onSave(it.roundToInt()) } }
+            ) { Text("Save", color = if (valid) Primary else TextSecondary, fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+        }
+    )
 }

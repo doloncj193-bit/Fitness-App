@@ -1009,7 +1009,6 @@ private fun PProfileMain(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(PSurface01)
-                .clickable { onOpen(PRoute.Progress) }
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1020,20 +1019,6 @@ private fun PProfileMain(
                     lineHeight = 23.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "My progress",
-                    color = PPrimary,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.Filled.ChevronRight,
-                    contentDescription = null,
-                    tint = PPrimary,
-                    modifier = Modifier.size(15.dp)
                 )
             }
             Spacer(Modifier.height(6.dp))
