@@ -250,6 +250,9 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
     var pendingWorkoutDay by remember { mutableStateOf<Int?>(null) }
 
     Box(modifier = Modifier.fillMaxSize().background(Bg)) {
+        // Haze source wraps ALL tab content (Home/Meal, Workout, Profile)
+        // so the bottom nav blur works on every tab, not just Home.
+        Box(modifier = Modifier.fillMaxSize().hazeSource(hazeState)) {
         when (selectedTab) {
             1 -> WorkoutFlow(
                 initialSessionDay = pendingWorkoutDay,
@@ -285,7 +288,6 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeSource(hazeState)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 112.dp)
@@ -342,6 +344,7 @@ fun HomeScreen(initialGoalName: String? = null, onLogout: () -> Unit = {}) {
             }
             }
             }
+        }
         }
 
         BottomNav(
